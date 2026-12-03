@@ -19,3 +19,8 @@ logs/
 # beside it.
 /.plugins/
 /.opencode-skills/
+
+# Local AI agent & Figma Make tooling files
+AGENTS.md
+CLAUDE.md
+.figma/
