@@ -854,7 +854,7 @@ function BarChart({
                   width={Math.max(groupW - 6, 4)}
                   height={plotH}
                   rx="6"
-                  fill="#EFF6FF"
+                  fill="#FDF1EC"
                   opacity="0.9"
                 />
               )}
@@ -865,7 +865,7 @@ function BarChart({
                   width={barW}
                   height={sH}
                   rx="4"
-                  fill={isHover ? "#0284C7" : "#0EA5E9"}
+                  fill={isHover ? "#334155" : "#475569"}
                   opacity="0.88"
                 />
               )}
@@ -875,7 +875,7 @@ function BarChart({
                 width={barW}
                 height={pH}
                 rx="4"
-                fill={isHover ? "#1D4ED8" : "#2563EB"}
+                fill={isHover ? "#AE4924" : "#C85A32"}
               />
               <text
                 x={cx}
@@ -924,13 +924,13 @@ function Donut({ good, bad, label }: { good: number; bad: number; label: string 
     <div className="donut-row">
       <div className="donut-svg-wrap">
         <svg viewBox="0 0 148 148" width="148" height="148">
-          <circle cx="74" cy="74" r={r} fill="none" stroke="#EEF2F8" strokeWidth="18" />
+          <circle cx="74" cy="74" r={r} fill="none" stroke="#F1EDE6" strokeWidth="18" />
           <circle
             cx="74"
             cy="74"
             r={r}
             fill="none"
-            stroke="#D97706"
+            stroke="#F59E0B"
             strokeWidth="18"
             strokeDasharray={`${c} ${c}`}
             transform="rotate(-90 74 74)"
@@ -940,7 +940,7 @@ function Donut({ good, bad, label }: { good: number; bad: number; label: string 
             cy="74"
             r={r}
             fill="none"
-            stroke="#2563EB"
+            stroke="#C85A32"
             strokeWidth="18"
             strokeDasharray={`${goodLen} ${c - goodLen}`}
             strokeLinecap="round"
