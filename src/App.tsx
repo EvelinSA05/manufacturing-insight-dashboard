@@ -24,6 +24,7 @@ type Experience = "landing" | "login" | "app";
 
 type Row = {
   id: string;
+  date?: string;
   plant: string;
   dept: string;
   machine: string;
@@ -977,6 +978,7 @@ function DataTable({
   onMachine?: (id: string) => void;
   compact?: boolean;
 }) {
+  const visible = data.slice(0, 50);
   return (
     <div className="table-scroll">
       <table>
@@ -998,11 +1000,11 @@ function DataTable({
           </tr>
         </thead>
         <tbody>
-          {data.map((r) => (
+          {visible.map((r) => (
             <tr key={r.id}>
               <td>
                 <b>{r.id}</b>
-                <small>01 Jan 2024</small>
+                <small>{r.date || "01 Jan 2024"}</small>
               </td>
               <td>{r.plant}</td>
               <td>
@@ -1049,6 +1051,27 @@ function Dashboard({ data, navigate }: { data: Row[]; navigate: (p: Page) => voi
   const risk = [...products].sort((a, b) => b.defect / b.actual - a.defect / a.actual)[0];
   const material = sum(data, "material"),
     support = sum(data, "labor") + sum(data, "energy");
+  const monthNames = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  const monthlyTrend = useMemo(() => {
+    const map = new Map<number, { actual: number; planned: number }>();
+    for (const r of data) {
+      if (!r.date) continue;
+      const m = Number(r.date.slice(5, 7));
+      if (!m || m < 1 || m > 12) continue;
+      const cur = map.get(m) || { actual: 0, planned: 0 };
+      cur.actual += r.actual;
+      cur.planned += r.planned;
+      map.set(m, cur);
+    }
+    if (map.size > 1) {
+      return [...map.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([m, v]) => ({ name: monthNames[m - 1], actual: v.actual, planned: v.planned }));
+    }
+    return data
+      .slice(0, 10)
+      .map((r, i) => ({ name: `R${i + 1}`, actual: r.actual, planned: r.planned }));
+  }, [data]);
   return (
     <>
       <div className="kpi-grid">
@@ -1057,7 +1080,7 @@ function Dashboard({ data, navigate }: { data: Row[]; navigate: (p: Page) => voi
           value={fmt(actual)}
           unit="unit"
           icon="chart"
-          note="19 record sampel"
+          note={`${fmt(data.length)} record aktif`}
         />
         <Kpi
           label="Production achievement"
@@ -1093,7 +1116,7 @@ function Dashboard({ data, navigate }: { data: Row[]; navigate: (p: Page) => voi
           <div className="card-head">
             <div>
               <h3>Tren produksi</h3>
-              <p>Planned vs actual berdasarkan urutan transaksi sampel</p>
+              <p>Planned vs actual per bulan (dataset 2024)</p>
             </div>
             <div className="chart-legend">
               <span>
@@ -1106,13 +1129,7 @@ function Dashboard({ data, navigate }: { data: Row[]; navigate: (p: Page) => voi
               </span>
             </div>
           </div>
-          <BarChart
-            title="Tren produksi"
-            data={data
-              .slice(0, 10)
-              .map((r, i) => ({ name: `R${i + 1}`, actual: r.actual, planned: r.planned }))}
-            secondary="planned"
-          />
+          <BarChart title="Tren produksi" data={monthlyTrend} secondary="planned" />
         </Card>
         <Card>
           <div className="card-head">
@@ -2023,13 +2040,23 @@ function ETL() {
   );
 }
 
-function DataExplorer({ onMachine }: { onMachine: (id: string) => void }) {
+function DataExplorer({
+  sourceRows,
+  onMachine,
+}: {
+  sourceRows: Row[];
+  onMachine: (id: string) => void;
+}) {
   const [search, setSearch] = useState(""),
     [page, setPage] = useState(1),
     [selected, setSelected] = useState<Row | null>(null),
     [notice, setNotice] = useState("");
-  const filtered = rows.filter((r) =>
-    Object.values(r).join(" ").toLowerCase().includes(search.toLowerCase()),
+  const filtered = useMemo(
+    () =>
+      sourceRows.filter((r) =>
+        Object.values(r).join(" ").toLowerCase().includes(search.toLowerCase()),
+      ),
+    [sourceRows, search],
   );
   const pageRows = filtered.slice((page - 1) * 7, page * 7);
   return (
@@ -2098,7 +2125,7 @@ function DataExplorer({ onMachine }: { onMachine: (id: string) => void }) {
                 <tr key={r.id}>
                   <td>
                     <b>{r.id}</b>
-                    <small>01 Jan 2024</small>
+                    <small>{r.date || "01 Jan 2024"}</small>
                   </td>
                   <td>
                     {r.plant}
@@ -2985,10 +3012,27 @@ export default function App() {
   const [product, setProduct] = useState("Semua Product Line");
   const [shift, setShift] = useState("Semua Shift");
   const [machineDetail, setMachineDetail] = useState<string | null>(null);
+  const [allRows, setAllRows] = useState<Row[]>(rows);
+  const [datasetLoaded, setDatasetLoaded] = useState(false);
   const [notice, setNotice] = useState("");
   const [notifications, setNotifications] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
+  useEffect(() => {
+    let active = true;
+    fetch("/data/production.json")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (active && Array.isArray(json) && json.length > 0) {
+          setAllRows(json);
+          setDatasetLoaded(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -3003,14 +3047,14 @@ export default function App() {
   }, []);
   const data = useMemo(
     () =>
-      rows.filter(
+      allRows.filter(
         (r) =>
           (plant === "Semua Plant" || r.plant === plant) &&
           (department === "Semua Departemen" || r.dept === department) &&
           (product === "Semua Product Line" || r.product === product) &&
           (shift === "Semua Shift" || r.shift === shift),
       ),
-    [plant, department, product, shift],
+    [allRows, plant, department, product, shift],
   );
   const navigate = (p: Page) => {
     setPage(p);
@@ -3091,8 +3135,8 @@ export default function App() {
           <div className="data-status">
             <span />
             <div>
-              <b>{role === "admin" ? "Sistem Online" : "Dataset Sampel"}</b>
-              <small>{role === "admin" ? "Semua layanan sehat" : "19 / ±10.000 record"}</small>
+              <b>{role === "admin" ? "Sistem Online" : datasetLoaded ? "Dataset Power BI" : "Memuat Dataset"}</b>
+              <small>{role === "admin" ? "Semua layanan sehat" : `${fmt(allRows.length)} record siap`}</small>
             </div>
           </div>
           <div className="profile">
@@ -3169,7 +3213,11 @@ export default function App() {
               )}
               <div className="title-line">
                 <h1>{pageInfo[page][0]}</h1>
-                {!adminOnly && <span className="demo-badge">DATA SAMPEL</span>}
+                {!adminOnly && (
+                  <span className="demo-badge">
+                    {datasetLoaded ? `${fmt(allRows.length)} RECORD · POWER BI` : "MEMUAT DATA"}
+                  </span>
+                )}
               </div>
               <p>{pageInfo[page][1]}</p>
             </div>
@@ -3205,7 +3253,7 @@ export default function App() {
                 Plant
                 <select value={plant} onChange={(e) => setPlant(e.target.value)}>
                   <option>Semua Plant</option>
-                  {[...new Set(rows.map((r) => r.plant))].map((x) => (
+                  {[...new Set(allRows.map((r) => r.plant))].map((x) => (
                     <option key={x}>{x}</option>
                   ))}
                 </select>
@@ -3214,7 +3262,7 @@ export default function App() {
                 Departemen
                 <select value={department} onChange={(e) => setDepartment(e.target.value)}>
                   <option>Semua Departemen</option>
-                  {[...new Set(rows.map((r) => r.dept))].map((x) => (
+                  {[...new Set(allRows.map((r) => r.dept))].map((x) => (
                     <option key={x}>{x}</option>
                   ))}
                 </select>
@@ -3223,7 +3271,7 @@ export default function App() {
                 Product Line
                 <select value={product} onChange={(e) => setProduct(e.target.value)}>
                   <option>Semua Product Line</option>
-                  {[...new Set(rows.map((r) => r.product))].map((x) => (
+                  {[...new Set(allRows.map((r) => r.product))].map((x) => (
                     <option key={x}>{x}</option>
                   ))}
                 </select>
@@ -3232,7 +3280,7 @@ export default function App() {
                 Shift
                 <select value={shift} onChange={(e) => setShift(e.target.value)}>
                   <option>Semua Shift</option>
-                  {[...new Set(rows.map((r) => r.shift))].map((x) => (
+                  {[...new Set(allRows.map((r) => r.shift))].map((x) => (
                     <option key={x}>{x}</option>
                   ))}
                 </select>
@@ -3280,7 +3328,7 @@ export default function App() {
               {page === "whatif" && <WhatIf data={data} />}
               {page === "sensitivity" && <Sensitivity data={data} />}
               {page === "etl" && <ETL />}
-              {page === "data" && <DataExplorer onMachine={setMachineDetail} />}
+              {page === "data" && <DataExplorer sourceRows={allRows} onMachine={setMachineDetail} />}
               {page === "reports" && <Reports />}
               {page === "etlHistory" && <EtlHistory />}
               {page === "users" && <UserManagement />}
@@ -3290,8 +3338,8 @@ export default function App() {
             </>
           )}
           <footer>
-            <span>Manufacturing Insight · Prototipe Akademik EIS</span>
-            <span>Sumber: dataset sintetis 2024 · Sampel 19 dari ±10.000 record</span>
+            <span>Manufacturing Insight · Sistem Informasi Eksekutif (SIE)</span>
+            <span>Sumber: dataset produksi 2024 (Power BI ETL) · {fmt(allRows.length)} record</span>
           </footer>
         </main>
       </div>
@@ -3342,7 +3390,7 @@ export default function App() {
                     <small>Halaman</small>
                   </button>
                 ))}
-              {[...new Set(rows.map((r) => r.machine))]
+              {[...new Set(allRows.map((r) => r.machine))]
                 .filter((m) => m.toLowerCase().includes(cmdQuery.toLowerCase()))
                 .slice(0, 5)
                 .map((m) => (
