@@ -3014,21 +3014,43 @@ export default function App() {
   const [machineDetail, setMachineDetail] = useState<string | null>(null);
   const [allRows, setAllRows] = useState<Row[]>(rows);
   const [datasetLoaded, setDatasetLoaded] = useState(false);
+  const [dataSource, setDataSource] = useState<"laravel" | "json" | "sample">("sample");
   const [notice, setNotice] = useState("");
   const [notifications, setNotifications] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
   useEffect(() => {
     let active = true;
-    fetch("/data/production.json")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (active && Array.isArray(json) && json.length > 0) {
-          setAllRows(json);
-          setDatasetLoaded(true);
+    const loadData = async () => {
+      try {
+        const apiRes = await fetch("/api/records");
+        if (apiRes.ok) {
+          const json = await apiRes.json();
+          if (active && Array.isArray(json?.data) && json.data.length > 0) {
+            setAllRows(json.data);
+            setDatasetLoaded(true);
+            setDataSource("laravel");
+            return;
+          }
         }
-      })
-      .catch(() => {});
+      } catch {
+        // Fallback to static JSON when Laravel API server is not running
+      }
+      try {
+        const res = await fetch("/data/production.json");
+        if (res.ok) {
+          const json = await res.json();
+          if (active && Array.isArray(json) && json.length > 0) {
+            setAllRows(json);
+            setDatasetLoaded(true);
+            setDataSource("json");
+          }
+        }
+      } catch {
+        // Keep bundled sample rows
+      }
+    };
+    loadData();
     return () => {
       active = false;
     };
@@ -3135,7 +3157,15 @@ export default function App() {
           <div className="data-status">
             <span />
             <div>
-              <b>{role === "admin" ? "Sistem Online" : datasetLoaded ? "Dataset Power BI" : "Memuat Dataset"}</b>
+              <b>
+                {role === "admin"
+                  ? "Sistem Online"
+                  : dataSource === "laravel"
+                    ? "Laravel API + DB"
+                    : datasetLoaded
+                      ? "Dataset Power BI"
+                      : "Memuat Dataset"}
+              </b>
               <small>{role === "admin" ? "Semua layanan sehat" : `${fmt(allRows.length)} record siap`}</small>
             </div>
           </div>
@@ -3215,7 +3245,11 @@ export default function App() {
                 <h1>{pageInfo[page][0]}</h1>
                 {!adminOnly && (
                   <span className="demo-badge">
-                    {datasetLoaded ? `${fmt(allRows.length)} RECORD · POWER BI` : "MEMUAT DATA"}
+                    {dataSource === "laravel"
+                      ? `${fmt(allRows.length)} RECORD · LARAVEL API`
+                      : datasetLoaded
+                        ? `${fmt(allRows.length)} RECORD · POWER BI`
+                        : "MEMUAT DATA"}
                   </span>
                 )}
               </div>
