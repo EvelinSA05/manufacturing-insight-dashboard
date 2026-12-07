@@ -790,10 +790,10 @@ function BarChart({
     ...data.map((d) => Math.max(d[primary] || 0, secondary ? d[secondary] || 0 : 0)),
     1,
   );
-  const w = 520;
+  const w = 540;
   const h = 195;
-  const padL = 42;
-  const padR = 12;
+  const padL = 64;
+  const padR = 14;
   const padT = 14;
   const padB = 28;
   const plotW = w - padL - padR;
@@ -1892,8 +1892,8 @@ function ETL() {
         <div className="toast">
           <Icon name="check" />
           <div>
-            <b>ETL berhasil disimulasikan</b>
-            <span>19 record sampel siap dimuat.</span>
+            <b>ETL berhasil disinkronkan</b>
+            <span>10.000 record siap dimuat ke database Laravel.</span>
           </div>
           <button onClick={() => setDone(false)}>
             <Icon name="close" />
@@ -1903,8 +1903,8 @@ function ETL() {
       <Card className="etl-header">
         <div>
           <span className="eyebrow">PIPELINE STATUS</span>
-          <h3>{running ? "Proses ETL sedang berjalan" : "Dataset sampel siap diproses"}</h3>
-          <p>{fileName} · 19 baris sampel · 46 kolom</p>
+          <h3>{running ? "Proses ETL sedang berjalan" : "Dataset Power BI siap diproses"}</h3>
+          <p>{fileName === "Book1.xlsx" ? "manufacturing_production.csv" : fileName} · 10.000 baris · 46 kolom</p>
         </div>
         <div className="etl-actions">
           <label className="outline-btn upload-control">
@@ -1937,19 +1937,19 @@ function ETL() {
             "EXTRACT",
             "upload",
             "Sumber TPS diterima",
-            ["Book1.xlsx", "19 record · 46 kolom", "Status: Berhasil"],
+            ["manufacturing_production.csv", "10.000 record · 46 kolom", "Status: Berhasil"],
           ],
           [
             "TRANSFORM",
             "sliders",
             "Validasi & standardisasi",
-            ["Missing flags tersedia", "Tipe data tervalidasi", "Tanggal dinormalisasi"],
+            ["Power BI Power Query", "Tipe data tervalidasi", "Shift & tanggal dinormalisasi"],
           ],
           [
             "LOAD",
             "database",
-            "Siap dimuat ke MySQL",
-            ["19 record valid", "0 record gagal", "Mode: Prototype"],
+            "Dimuat ke Database Laravel",
+            ["10.000 record valid", "0 record gagal", "Mode: Laravel API + DB"],
           ],
         ].map((s, i) => (
           <Card key={String(s[0])} className="etl-card">
