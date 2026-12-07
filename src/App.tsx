@@ -2560,14 +2560,6 @@ function Login({ onBack, onSuccess }: { onBack: () => void; onSuccess: (role: Ro
               </button>
             </div>
           </label>
-          <label className="login-field">
-            <span>Peran demo</span>
-            <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
-              <option value="executive">Executive / Management</option>
-              <option value="analyst">Data Analyst / Operator</option>
-              <option value="admin">System Administrator</option>
-            </select>
-          </label>
           <div className="login-options">
             <label>
               <input
