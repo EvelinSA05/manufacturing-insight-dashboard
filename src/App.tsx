@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 type Page =
   | "dashboard"
@@ -1240,8 +1240,20 @@ function AnalysisPage({
   const groups =
     level === "Tahun"
       ? [
+        {
+          name: "2024",
+          actual: sum(data, "actual"),
+          planned: sum(data, "planned"),
+          defect: sum(data, "defect"),
+          good: sum(data, "good"),
+          cost: sum(data, "cost"),
+          oee: sum(data, "oee") / data.length,
+        },
+      ]
+      : level === "Bulan"
+        ? [
           {
-            name: "2024",
+            name: "Januari",
             actual: sum(data, "actual"),
             planned: sum(data, "planned"),
             defect: sum(data, "defect"),
@@ -1250,10 +1262,10 @@ function AnalysisPage({
             oee: sum(data, "oee") / data.length,
           },
         ]
-      : level === "Bulan"
-        ? [
+        : level === "Tanggal"
+          ? [
             {
-              name: "Januari",
+              name: "01 Jan",
               actual: sum(data, "actual"),
               planned: sum(data, "planned"),
               defect: sum(data, "defect"),
@@ -1262,18 +1274,6 @@ function AnalysisPage({
               oee: sum(data, "oee") / data.length,
             },
           ]
-        : level === "Tanggal"
-          ? [
-              {
-                name: "01 Jan",
-                actual: sum(data, "actual"),
-                planned: sum(data, "planned"),
-                defect: sum(data, "defect"),
-                good: sum(data, "good"),
-                cost: sum(data, "cost"),
-                oee: sum(data, "oee") / data.length,
-              },
-            ]
           : aggregate(data, "shift");
   const actual = sum(data, "actual"),
     planned = sum(data, "planned"),
@@ -2242,193 +2242,832 @@ function Brand() {
   );
 }
 
-function Landing({ onLogin }: { onLogin: () => void }) {
-  const capabilities = [
-    [
-      "chart",
-      "Production Analytics",
-      "Monitor planned, actual, quality, OEE, dan biaya dalam satu konteks.",
-    ],
-    [
-      "database",
-      "ETL Pipeline",
-      "Validasi proses Extract, Transform, Load dari sumber transaksi produksi.",
-    ],
-    [
-      "target",
-      "Drill Down",
-      "Telusuri performa dari tahun hingga shift tanpa kehilangan konteks filter.",
-    ],
-    [
-      "machine",
-      "Drill Through",
-      "Buka detail mesin dan transaksi sumber langsung dari visual analitik.",
-    ],
-    [
-      "sliders",
-      "What-If Analysis",
-      "Uji skenario downtime secara aman tanpa mengubah data transaksi.",
-    ],
+function Landing({
+  onLogin,
+  data,
+}: {
+  onLogin: () => void;
+  data: Row[];
+}) {
+  const [activeSection, setActiveSection] = useState<"capabilities" | "platform" | "about">(
+    "capabilities",
+  );
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [previewTab, setPreviewTab] = useState<"production" | "cost">("production");
+  const clickLockUntil = useRef(0);
+
+  useEffect(() => {
+    const sections: Array<"capabilities" | "platform" | "about"> = [
+      "capabilities",
+      "platform",
+      "about",
+    ];
+    const onScroll = () => {
+      if (Date.now() < clickLockUntil.current) return;
+
+      const nearBottom =
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 48;
+      if (nearBottom) {
+        setActiveSection("about");
+        return;
+      }
+
+      const anchorLine = 190;
+      let nextActive: "capabilities" | "platform" | "about" = "capabilities";
+      for (const id of sections) {
+        const el = document.getElementById(id);
+        if (el && el.getBoundingClientRect().top <= anchorLine) {
+          nextActive = id;
+        }
+      }
+      setActiveSection(nextActive);
+    };
+
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  const previewRows = data.length > 0 ? data : rows;
+  const planned = sum(previewRows, "planned");
+  const actual = sum(previewRows, "actual");
+  const defect = sum(previewRows, "defect");
+  const good = sum(previewRows, "good");
+  const downtime = sum(previewRows, "downtime");
+  const material = sum(previewRows, "material");
+  const support = sum(previewRows, "labor") + sum(previewRows, "energy");
+  const avgOee = sum(previewRows, "oee") / Math.max(previewRows.length, 1);
+  const achievement = planned > 0 ? (actual / planned) * 100 : 0;
+  const defectRate = actual > 0 ? (defect / actual) * 100 : 0;
+  const variance = actual - planned;
+  const variancePct = planned > 0 ? (variance / planned) * 100 : 0;
+
+  const plantSummary = useMemo(
+    () => aggregate(previewRows, "plant").sort((a, b) => a.name.localeCompare(b.name)),
+    [previewRows],
+  );
+  const bestPlant = useMemo(
+    () =>
+      [...plantSummary].sort(
+        (a, b) => b.actual / Math.max(b.planned, 1) - a.actual / Math.max(a.planned, 1),
+      )[0],
+    [plantSummary],
+  );
+  const machineTopDowntime = useMemo(
+    () => aggregate(previewRows, "machine").sort((a, b) => b.downtime - a.downtime).slice(0, 3),
+    [previewRows],
+  );
+
+  const monthNames = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "Mei",
+    "Jun",
+    "Jul",
+    "Agu",
+    "Sep",
+    "Okt",
+    "Nov",
+    "Des",
   ];
+  const trendData = useMemo(() => {
+    const map = new Map<number, { actual: number; planned: number }>();
+    for (const r of previewRows) {
+      if (!r.date) continue;
+      const m = Number(r.date.slice(5, 7));
+      if (!m || m < 1 || m > 12) continue;
+      const cur = map.get(m) || { actual: 0, planned: 0 };
+      cur.actual += r.actual;
+      cur.planned += r.planned;
+      map.set(m, cur);
+    }
+    if (map.size > 1) {
+      return [...map.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([m, v]) => ({ name: monthNames[m - 1], actual: v.actual, planned: v.planned }));
+    }
+    return plantSummary;
+  }, [previewRows, plantSummary]);
+
+  const capabilities = [
+    {
+      num: "02",
+      icon: "shield",
+      tone: "red",
+      title: "Quality Management",
+      desc: "Monitor Good Production, rasio Defect Rate, serta identifikasi lini produk dengan penyimpangan kualitas tertinggi.",
+      tags: ["Defect Rate", "Good Output"],
+    },
+    {
+      num: "03",
+      icon: "machine",
+      tone: "green",
+      title: "Machine Monitoring",
+      desc: "Evaluasi OEE, Actual Runtime, peringkat downtime per mesin, dan telusuri transaksi sumber melalui Drill Through.",
+      tags: ["OEE & Runtime", "Drill Through"],
+    },
+    {
+      num: "04",
+      icon: "wallet",
+      tone: "navy",
+      title: "Cost Analysis",
+      desc: "Urai struktur biaya Material, Labor, Energy, dan Unit Production Cost (USD) untuk menjaga efisiensi biaya produksi.",
+      tags: ["Cost Breakdown", "Unit Cost"],
+    },
+    {
+      num: "05",
+      icon: "sliders",
+      tone: "teal",
+      title: "Decision Simulation",
+      desc: "Uji skenario What-If pengurangan downtime serta Sensitivity & Goal Seeking secara aman tanpa mengubah data transaksi.",
+      tags: ["What-If Analysis", "Goal Seeking"],
+    },
+  ];
+
+  const platformStages = [
+    {
+      step: "01",
+      code: "TPS DATASET",
+      title: "Sumber Transaksi Produksi",
+      detail:
+        "Data operasional lintas 4 plant dan 3 shift (10.000 baris · 46 atribut produksi, kualitas, mesin, dan biaya).",
+    },
+    {
+      step: "02",
+      code: "ETL VALIDATION",
+      title: "Validasi & Standardisasi Laravel",
+      detail:
+        "Proses Extract, Transform, Load memvalidasi tipe data, menormalisasi shift & tanggal, serta mencatat log etl_runs.",
+    },
+    {
+      step: "03",
+      code: "BI & OLAP ENGINE",
+      title: "Agregasi Multidimensi",
+      detail:
+        "Cross-filtering interaktif berdasarkan Plant, Departemen, Product Line, dan Shift dengan Drill Down & Drill Through.",
+    },
+    {
+      step: "04",
+      code: "EXECUTIVE DECISION",
+      title: "Evaluasi Target & Simulasi",
+      detail:
+        "Ringkasan deviasi target-realisasi, pemeringkatan bottleneck downtime, dan proyeksi dampak perbaikan sebelum eksekusi.",
+    },
+  ];
+
+  const roles = [
+    {
+      role: "Executive / Management",
+      badge: "AR",
+      summary:
+        "Memantau KPI ringkasan, tren pencapaian plant, komposisi biaya, laporan eksekutif, serta simulasi skenario keputusan.",
+    },
+    {
+      role: "Data Analyst / Operator",
+      badge: "NP",
+      summary:
+        "Menjalankan validasi ETL pipeline, menelusuri tabel transaksi TPS, serta melakukan drill-down hingga tingkat shift dan mesin.",
+    },
+    {
+      role: "System Administrator",
+      badge: "SA",
+      summary:
+        "Mengelola otorisasi pengguna, matriks peran, pemantauan sumber data, kesehatan ETL, dan log aktivitas sistem.",
+    },
+  ];
+
+  const navItems: Array<{ id: "capabilities" | "platform" | "about"; label: string }> = [
+    { id: "capabilities", label: "Kapabilitas" },
+    { id: "platform", label: "Platform" },
+    { id: "about", label: "Tentang" },
+  ];
+
+  const handleNavClick = (id: "capabilities" | "platform" | "about") => {
+    clickLockUntil.current = Date.now() + 750;
+    setActiveSection(id);
+    setMobileNavOpen(false);
+  };
+
   return (
     <div className="public-shell">
-      <header className="public-nav">
-        <Brand />
-        <nav>
-          <a href="#capabilities">Kapabilitas</a>
-          <a href="#platform">Platform</a>
-          <a href="#about">Tentang</a>
-        </nav>
-        <button className="primary-btn public-login" onClick={onLogin}>
-          Masuk ke Platform <Icon name="arrow" />
-        </button>
+      <header className="public-nav-wrap">
+        <div className="public-nav">
+          <a href="#top" className="public-brand-link" aria-label="Manufacturing Insight">
+            <Brand />
+          </a>
+          <nav className="public-nav-links" aria-label="Navigasi landing page">
+            {navItems.map((item) => (
+              <a
+                key={item.id}
+                href={`#${item.id}`}
+                className={activeSection === item.id ? "active" : ""}
+                onClick={() => handleNavClick(item.id)}
+              >
+                {item.label}
+              </a>
+            ))}
+          </nav>
+          <div className="public-nav-cta">
+            <button className="lp-btn-primary public-login" onClick={onLogin}>
+              Masuk ke Platform <Icon name="arrow" size={16} />
+            </button>
+            <button
+              type="button"
+              className="public-mobile-toggle"
+              aria-label={mobileNavOpen ? "Tutup menu navigasi" : "Buka menu navigasi"}
+              aria-expanded={mobileNavOpen}
+              onClick={() => setMobileNavOpen((prev) => !prev)}
+            >
+              <Icon name={mobileNavOpen ? "close" : "menu"} size={18} />
+            </button>
+          </div>
+        </div>
+        {mobileNavOpen && (
+          <div className="public-mobile-drawer">
+            <nav aria-label="Navigasi mobile">
+              {navItems.map((item) => (
+                <a
+                  key={item.id}
+                  href={`#${item.id}`}
+                  className={activeSection === item.id ? "active" : ""}
+                  onClick={() => handleNavClick(item.id)}
+                >
+                  {item.label}
+                </a>
+              ))}
+            </nav>
+            <button
+              type="button"
+              className="lp-btn-primary full"
+              onClick={() => {
+                setMobileNavOpen(false);
+                onLogin();
+              }}
+            >
+              Masuk ke Platform <Icon name="arrow" size={16} />
+            </button>
+          </div>
+        )}
       </header>
-      <main className="landing-main">
+
+      <main className="landing-main" id="top">
         <section className="hero">
           <div className="hero-copy">
-            <span className="hero-kicker">
-              <i /> EXECUTIVE MANUFACTURING INTELLIGENCE
-            </span>
-            <h1>Keputusan produksi yang lebih tajam, dari data yang terpercaya.</h1>
-            <p>
-              Manufacturing Insight menyatukan performa produksi, kualitas, mesin, biaya, dan
-              simulasi keputusan ke dalam satu Executive Information System.
-            </p>
-            <div className="hero-actions">
-              <button className="primary-btn" onClick={onLogin}>
-                Jelajahi Dashboard <Icon name="arrow" />
-              </button>
-              <a className="outline-btn" href="#capabilities">
-                Lihat Kapabilitas
-              </a>
+            <div className="hero-copy-top">
+              <div className="lp-kicker-pill">
+                <span className="status-dot" />
+                EXECUTIVE MANUFACTURING INTELLIGENCE
+              </div>
+              <h1>
+                Keputusan produksi yang <span className="hero-accent">lebih tajam</span>, dari data
+                yang terpercaya.
+              </h1>
+              <p className="hero-lead">
+                Manufacturing Insight mengintegrasikan performa produksi, kualitas produk, kondisi
+                mesin, biaya operasional, dan simulasi keputusan dalam satu Executive Information
+                System.
+              </p>
+              <div className="hero-actions">
+                <button className="lp-btn-primary" onClick={onLogin}>
+                  Jelajahi Dashboard <Icon name="arrow" size={16} />
+                </button>
+                <a
+                  className="lp-btn-secondary"
+                  href="#capabilities"
+                  onClick={() => handleNavClick("capabilities")}
+                >
+                  Lihat Kapabilitas
+                </a>
+              </div>
             </div>
-            <div className="hero-trust">
-              <span>
-                <Icon name="check" /> Data sintetis akademik
-              </span>
-              <span>
-                <Icon name="check" /> Arsitektur siap Laravel
-              </span>
-              <span>
-                <Icon name="check" /> Analitik terotorisasi
-              </span>
+
+            <div className="hero-copy-bottom">
+              <div className="hero-stats" aria-label="Ringkasan cakupan platform">
+                <div>
+                  <b className="mono">{fmt(previewRows.length)}</b>
+                  <span>Record Produksi</span>
+                </div>
+                <div>
+                  <b className="mono">{plantSummary.length} Plant</b>
+                  <span>Fasilitas Terpantau</span>
+                </div>
+                <div>
+                  <b className="mono">5 Modul</b>
+                  <span>Analitik &amp; Simulasi</span>
+                </div>
+                <div>
+                  <b className="mono">3 Peran</b>
+                  <span>Akses Terotorisasi</span>
+                </div>
+              </div>
+
+              <div className="hero-trust" aria-label="Karakteristik arsitektur platform">
+                <span>
+                  <Icon name="check" size={14} /> Data sintetis akademik
+                </span>
+                <span>
+                  <Icon name="check" size={14} /> Arsitektur siap Laravel
+                </span>
+                <span>
+                  <Icon name="check" size={14} /> Analitik terotorisasi
+                </span>
+              </div>
             </div>
           </div>
+
           <div className="hero-preview" aria-label="Pratinjau dashboard Manufacturing Insight">
-            <div className="preview-top">
-              <Brand />
-              <span>Executive Overview</span>
-            </div>
-            <div className="preview-body">
-              <div className="preview-side">
-                {["grid", "chart", "shield", "machine", "wallet"].map((icon) => (
-                  <i key={icon}>
-                    <Icon name={icon} size={14} />
-                  </i>
-                ))}
+            <div className="preview-bar">
+              <div className="preview-title">
+                <div className="preview-dot-label">
+                  <span className="status-dot" />
+                  <b>Dashboard Eksekutif</b>
+                </div>
+                <span>
+                  {fmt(previewRows.length)} record aktif ·{" "}
+                  {trendData.length > 4 ? "Dataset 2024" : "Sampel Terstruktur"}
+                </span>
               </div>
-              <div className="preview-content">
-                <div className="preview-heading">
-                  <div>
-                    <b>Production performance</b>
-                    <span>Executive overview · 2024</span>
-                  </div>
-                  <em>DATA SAMPEL</em>
+              <div className="preview-controls">
+                <div className="preview-tabs" role="tablist" aria-label="Mode pratinjau dashboard">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={previewTab === "production"}
+                    className={previewTab === "production" ? "active" : ""}
+                    onClick={() => setPreviewTab("production")}
+                  >
+                    Produksi
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={previewTab === "cost"}
+                    className={previewTab === "cost" ? "active" : ""}
+                    onClick={() => setPreviewTab("cost")}
+                  >
+                    Biaya &amp; Mesin
+                  </button>
                 </div>
-                <div className="preview-kpis">
-                  {[
-                    ["12.143", "Actual"],
-                    ["91,7%", "Achievement"],
-                    ["2,7%", "Defect"],
-                    ["85,3%", "OEE"],
-                  ].map(([v, l]) => (
-                    <div key={l}>
-                      <span>{l}</span>
-                      <b>{v}</b>
-                      <i />
-                    </div>
-                  ))}
+                <span className="preview-tag">DATA DEMONSTRASI</span>
+              </div>
+            </div>
+
+            <div className="preview-kpi-grid">
+              <div className="preview-kpi-card">
+                <div className="kpi-icon teal">
+                  <Icon name="chart" size={15} />
                 </div>
-                <div className="preview-charts">
-                  <div>
-                    <span>Actual vs Planned</span>
-                    <div className="mini-columns">
-                      {[48, 65, 57, 78, 72, 90, 84, 96, 88].map((x, i) => (
-                        <i key={i} style={{ height: `${x}%` }} />
-                      ))}
+                <span className="preview-kpi-label">Aktual</span>
+                <strong className="preview-kpi-val">{fmt(actual)}</strong>
+                <small className="preview-kpi-sub">Target {fmt(planned)} unit</small>
+              </div>
+              <div className="preview-kpi-card">
+                <div className="kpi-icon blue">
+                  <Icon name="target" size={15} />
+                </div>
+                <span className="preview-kpi-label">Achievement</span>
+                <strong className="preview-kpi-val is-positive">{pct(achievement)}</strong>
+                <small className="preview-kpi-sub">Realisasi vs planned</small>
+              </div>
+              <div className="preview-kpi-card">
+                <div className="kpi-icon red">
+                  <Icon name="shield" size={15} />
+                </div>
+                <span className="preview-kpi-label">Defect Rate</span>
+                <strong className="preview-kpi-val">{pct(defectRate)}</strong>
+                <small className="preview-kpi-sub">{fmt(good)} unit baik</small>
+              </div>
+              <div className="preview-kpi-card">
+                <div className="kpi-icon green">
+                  <Icon name="machine" size={15} />
+                </div>
+                <span className="preview-kpi-label">Rata-rata OEE</span>
+                <strong className="preview-kpi-val is-positive">{pct(avgOee)}</strong>
+                <small className="preview-kpi-sub">{fmt(downtime)} jam downtime</small>
+              </div>
+            </div>
+
+            {previewTab === "production" ? (
+              <>
+                <div className="preview-chart-block">
+                  <div className="preview-block-head">
+                    <div>
+                      <b>Actual vs Planned Production</b>
+                      <span>
+                        {trendData.length > 4
+                          ? "Tren bulanan dari dataset produksi 2024"
+                          : "Perbandingan agregat per fasilitas plant"}
+                      </span>
+                    </div>
+                    <div className="chart-legend">
+                      <span>
+                        <i className="legend blue" />
+                        Planned
+                      </span>
+                      <span>
+                        <i className="legend teal" />
+                        Actual
+                      </span>
                     </div>
                   </div>
-                  <div>
-                    <span>Plant achievement</span>
-                    {["Alpha", "Beta", "Gamma", "Delta"].map((x, i) => (
-                      <p key={x}>
-                        <b>{x}</b>
-                        <i>
-                          <em style={{ width: `${[94, 86, 91, 89][i]}%` }} />
-                        </i>
-                      </p>
+                  <BarChart
+                    title="Actual vs Planned Production"
+                    data={trendData}
+                    secondary="planned"
+                  />
+                </div>
+
+                <div className="preview-table-block">
+                  <div className="preview-block-head">
+                    <div>
+                      <b>Plant Performance</b>
+                      <span>Ringkasan achievement, OEE, dan defect per fasilitas</span>
+                    </div>
+                    {bestPlant && (
+                      <span className="preview-insight-chip">
+                        Tertinggi: {bestPlant.name} (
+                        {pct((bestPlant.actual / Math.max(bestPlant.planned, 1)) * 100)})
+                      </span>
+                    )}
+                  </div>
+                  <div className="preview-table-wrap">
+                    <table className="preview-table">
+                      <thead>
+                        <tr>
+                          <th>Plant</th>
+                          <th className="num">Actual / Planned</th>
+                          <th>Achievement</th>
+                          <th className="num">OEE</th>
+                          <th className="num">Defect</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {plantSummary.map((p) => {
+                          const pAchv = p.planned > 0 ? (p.actual / p.planned) * 100 : 0;
+                          const pDef = p.actual > 0 ? (p.defect / p.actual) * 100 : 0;
+                          return (
+                            <tr key={p.name}>
+                              <td className="plant-name">{p.name}</td>
+                              <td className="num mono">
+                                {fmt(p.actual)}{" "}
+                                <span className="muted-slash">/ {fmt(p.planned)}</span>
+                              </td>
+                              <td>
+                                <div className="table-meter-cell">
+                                  <span className="mono">{pct(pAchv)}</span>
+                                  <div className="table-meter">
+                                    <i style={{ width: `${Math.min(100, pAchv)}%` }} />
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="num mono is-positive">{pct(p.oee)}</td>
+                              <td className="num mono">{pct(pDef)}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="preview-split-tab">
+                <div className="preview-chart-block">
+                  <div className="preview-block-head">
+                    <div>
+                      <b>Komposisi Biaya Produksi</b>
+                      <span>Proporsi Material terhadap Tenaga Kerja &amp; Energi (USD)</span>
+                    </div>
+                  </div>
+                  <Donut good={material} bad={support} label="Material" />
+                </div>
+                <div className="preview-table-block">
+                  <div className="preview-block-head">
+                    <div>
+                      <b>Top Downtime Mesin</b>
+                      <span>Peringkat mesin dengan akumulasi downtime terbesar</span>
+                    </div>
+                  </div>
+                  <div className="rank-list">
+                    {machineTopDowntime.map((m, i) => (
+                      <div key={m.name}>
+                        <span className="rank">{i + 1}</span>
+                        <div>
+                          <b>{m.name}</b>
+                          <small>{m.downtime.toLocaleString("id-ID")} jam</small>
+                        </div>
+                        <span className="meter">
+                          <i
+                            style={{
+                              width: `${(m.downtime / (machineTopDowntime[0]?.downtime || 1)) * 100}%`,
+                            }}
+                          />
+                        </span>
+                      </div>
                     ))}
                   </div>
                 </div>
               </div>
+            )}
+          </div>
+        </section>
+
+        <section className="capability-section" id="capabilities">
+          <div className="lp-section-center">
+            <span className="lp-eyebrow-pill">CORE CAPABILITIES</span>
+            <h2>
+              Satu platform untuk <span className="hero-accent">memahami operasi</span> dari
+              berbagai sudut.
+            </h2>
+            <p>
+              Seluruh modul analitik bekerja di atas model data yang konsisten untuk mendukung
+              direksi, analis data, dan administrator sistem.
+            </p>
+          </div>
+
+          <div className="cap-bento-grid">
+            <article className="cap-lead-card">
+              <div className="cap-card-head">
+                <div className="kpi-icon teal">
+                  <Icon name="chart" size={18} />
+                </div>
+                <span className="cap-index">01 · MODUL UTAMA</span>
+              </div>
+              <h3>Production Performance</h3>
+              <p>
+                Pantau pencapaian target Planned vs Actual secara menyeluruh dan telusuri performa
+                dari tingkat tahun, bulan, tanggal, hingga shift kerja tanpa kehilangan konteks
+                filter aktif.
+              </p>
+
+              <div className="cap-lead-panel">
+                <div className="cap-drill-path">
+                  <span>Tahun</span>
+                  <Icon name="arrow" size={12} />
+                  <span>Bulan</span>
+                  <Icon name="arrow" size={12} />
+                  <span>Tanggal</span>
+                  <Icon name="arrow" size={12} />
+                  <span>Shift</span>
+                </div>
+                <div className="cap-plant-bars">
+                  {plantSummary.map((p) => {
+                    const pAchv = p.planned > 0 ? (p.actual / p.planned) * 100 : 0;
+                    return (
+                      <div key={p.name} className="cap-plant-row">
+                        <span>{p.name}</span>
+                        <div className="table-meter">
+                          <i style={{ width: `${Math.min(100, pAchv)}%` }} />
+                        </div>
+                        <b className="mono">{pct(pAchv)}</b>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="cap-meta-list">
+                <span>Cross-Filter 4 Dimensi</span>
+                <span>Drill Down 4 Level</span>
+              </div>
+            </article>
+
+            <div className="cap-sub-grid">
+              {capabilities.map((cap) => (
+                <article key={cap.title} className="cap-module-card">
+                  <div className="cap-card-head">
+                    <div className={`kpi-icon ${cap.tone}`}>
+                      <Icon name={cap.icon} size={18} />
+                    </div>
+                    <span className="cap-index">{cap.num}</span>
+                  </div>
+                  <h3>{cap.title}</h3>
+                  <p>{cap.desc}</p>
+                  <div className="cap-meta-list">
+                    {cap.tags.map((tag) => (
+                      <span key={tag}>{tag}</span>
+                    ))}
+                  </div>
+                </article>
+              ))}
             </div>
           </div>
         </section>
-        <section className="capability-section" id="capabilities">
-          <div className="section-heading">
-            <span>CORE CAPABILITIES</span>
-            <h2>Satu platform untuk memahami operasi dari berbagai sudut.</h2>
-            <p>Dibangun untuk kebutuhan eksekutif, analis data, dan administrator sistem.</p>
-          </div>
-          <div className="capability-grid">
-            {capabilities.map(([icon, title, desc], index) => (
-              <article key={title} className={index === 0 ? "featured" : ""}>
-                <span className="cap-number">0{index + 1}</span>
-                <div className="cap-icon">
-                  <Icon name={icon} />
-                </div>
-                <h3>{title}</h3>
-                <p>{desc}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-        <section className="platform-band" id="platform">
-          <div>
-            <span>CONNECTED ANALYTICS</span>
-            <h2>Dari transaksi menuju keputusan.</h2>
+
+        <section className="platform-section" id="platform">
+          <div className="lp-section-center">
+            <span className="lp-eyebrow-pill">PLATFORM &amp; DECISION WORKFLOW</span>
+            <h2>
+              Dari transaksi lantai produksi menuju{" "}
+              <span className="hero-accent">keputusan manajemen</span>.
+            </h2>
             <p>
-              Pipeline data yang transparan, visual analitik yang dapat ditelusuri, dan model
-              keputusan yang menjelaskan setiap asumsi.
+              Setiap indikator eksekutif terhubung ke catatan transaksi sumber, dilengkapi analisis
+              penyimpangan target serta simulasi skenario operasional.
             </p>
           </div>
-          <div className="platform-flow">
-            {["TPS Dataset", "ETL Validation", "BI & OLAP", "Executive Decision"].map((x, i) => (
-              <span key={x}>
-                <i>0{i + 1}</i>
-                <b>{x}</b>
-                {i < 3 && <Icon name="arrow" />}
-              </span>
-            ))}
+
+          <div className="platform-grid">
+            <div className="platform-timeline" aria-label="Alur informasi produksi">
+              {platformStages.map((stage, idx) => (
+                <div className="timeline-item" key={stage.step}>
+                  <div className="timeline-rail" aria-hidden="true">
+                    <span className="timeline-node">{stage.step}</span>
+                    {idx < platformStages.length - 1 && <i className="timeline-line" />}
+                  </div>
+                  <div className="timeline-card">
+                    <span className="timeline-code">{stage.code}</span>
+                    <h3>{stage.title}</h3>
+                    <p>{stage.detail}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <aside className="variance-panel" aria-label="Analisis penyimpangan target dan biaya">
+              <div className="variance-donut-box">
+                <div className="variance-head">
+                  <span className="cap-index">KOMPOSISI &amp; PENYIMPANGAN</span>
+                  <h3>Ringkasan Biaya &amp; Deviasi Target</h3>
+                  <p>
+                    Dihitung dari {fmt(previewRows.length)} record sampel aktif sebelum simulasi
+                    perbaikan downtime.
+                  </p>
+                </div>
+                <Donut good={material} bad={support} label="Material" />
+              </div>
+
+              <div className="variance-rows">
+                <div>
+                  <span>Target Produksi (Planned)</span>
+                  <strong className="mono">{fmt(planned)} unit</strong>
+                </div>
+                <div>
+                  <span>Realisasi Produksi (Actual)</span>
+                  <strong className="mono">{fmt(actual)} unit</strong>
+                </div>
+                <div>
+                  <span>Penyimpangan Target (Gap)</span>
+                  <strong className={`mono ${variance >= 0 ? "is-positive" : "is-warn"}`}>
+                    {variance >= 0 ? "+" : ""}
+                    {fmt(variance)} unit ({pct(variancePct)})
+                  </strong>
+                </div>
+                <div>
+                  <span>Output Lolos Kualitas (Good)</span>
+                  <strong className="mono is-positive">{fmt(good)} unit</strong>
+                </div>
+                <div>
+                  <span>Akumulasi Downtime Mesin</span>
+                  <strong className="mono">{fmt(downtime)} jam</strong>
+                </div>
+              </div>
+
+              <div className="variance-foot">
+                <span>
+                  Simulasi What-If memproyeksikan pemulihan output dari pengurangan jam downtime
+                  tanpa mengubah catatan transaksi asli.
+                </span>
+                <button type="button" className="lp-inline-action" onClick={onLogin}>
+                  Buka Simulasi &amp; Dashboard <Icon name="arrow" size={14} />
+                </button>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <section className="about-section" id="about">
+          <div className="lp-section-center">
+            <span className="lp-eyebrow-pill">TENTANG PLATFORM</span>
+            <h2>
+              Executive Manufacturing Intelligence{" "}
+              <span className="hero-accent">yang terstruktur</span>.
+            </h2>
+            <p>
+              Satu platform terotorisasi untuk menyatukan pemantauan produksi, mutu, utilisasi
+              mesin, biaya satuan, dan simulasi keputusan.
+            </p>
+          </div>
+
+          <div className="about-card-shell">
+            <div className="about-copy">
+              <div>
+                <span className="cap-index">ARSITEKTUR &amp; MANFAAT</span>
+                <h3>Visibilitas operasional terpadu untuk manajemen manufaktur.</h3>
+                <p>
+                  Manufacturing Insight dirancang sebagai Executive Information System untuk membantu
+                  manajemen pabrik mengevaluasi kesenjangan target produksi, menjaga konsistensi
+                  kualitas, memantau OEE dan downtime mesin, serta mengendalikan biaya satuan dalam
+                  satu antarmuka yang konsisten.
+                </p>
+              </div>
+              <div>
+                <div className="about-specs-inline">
+                  <div>
+                    <span>Dataset</span>
+                    <b className="mono">10.000 baris · 4 Plant · 2024</b>
+                  </div>
+                  <div>
+                    <span>Backend API</span>
+                    <b className="mono">Laravel 13 REST API + ETL</b>
+                  </div>
+                </div>
+                <div className="about-cta-row">
+                  <button type="button" className="lp-btn-primary" onClick={onLogin}>
+                    Masuk ke Platform <Icon name="arrow" size={16} />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="about-roles" aria-label="Peran akses terdukung">
+              {roles.map((r) => (
+                <div key={r.role} className="about-role-item">
+                  <div className="about-role-avatar">{r.badge}</div>
+                  <div>
+                    <b>{r.role}</b>
+                    <p>{r.summary}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
       </main>
-      <footer className="public-footer" id="about">
-        <Brand />
-        <p>Prototipe akademik Executive Information Systems · Dataset manufaktur sintetis 2024</p>
-        <button onClick={onLogin}>Masuk Platform</button>
+
+      <footer className="public-footer">
+        <div className="public-footer-inner">
+          <div className="public-footer-brand">
+            <Brand />
+            <p>
+              Platform Executive Manufacturing Intelligence · Dataset manufaktur sintetis 2024
+            </p>
+          </div>
+          <nav className="public-footer-nav" aria-label="Navigasi footer">
+            {navItems.map((item) => (
+              <a key={item.id} href={`#${item.id}`} onClick={() => handleNavClick(item.id)}>
+                {item.label}
+              </a>
+            ))}
+          </nav>
+          <button type="button" className="lp-btn-secondary" onClick={onLogin}>
+            Masuk ke Platform
+          </button>
+        </div>
       </footer>
     </div>
   );
 }
 
-function Login({ onBack, onSuccess }: { onBack: () => void; onSuccess: (role: Role) => void }) {
+function Login({
+  onBack,
+  onSuccess,
+  data = rows,
+}: {
+  onBack: () => void;
+  onSuccess: (role: Role) => void;
+  data?: Row[];
+}) {
   const [email, setEmail] = useState("aditya.rahman@plant-ops.id");
   const [password, setPassword] = useState("demo1234");
   const [role, setRole] = useState<Role>("executive");
   const [show, setShow] = useState(false);
   const [remember, setRemember] = useState(true);
   const [status, setStatus] = useState<"idle" | "loading" | "error" | "success" | "forgot">("idle");
+
+  const previewRows = data.length > 0 ? data : rows;
+  const planned = sum(previewRows, "planned");
+  const actual = sum(previewRows, "actual");
+  const achievement = planned > 0 ? (actual / planned) * 100 : 0;
+  const avgOee = sum(previewRows, "oee") / Math.max(previewRows.length, 1);
+
+  const roleMeta: Record<
+    Role,
+    { initials: string; name: string; title: string; modules: string[] }
+  > = {
+    executive: {
+      initials: "AR",
+      name: "Aditya Rahman",
+      title: "Executive / Management",
+      modules: ["Dashboard Eksekutif", "Analisis Biaya & OEE", "Simulasi What-If"],
+    },
+    analyst: {
+      initials: "NP",
+      name: "Nadia Putri",
+      title: "Data Analyst / Operator",
+      modules: ["ETL Pipeline", "Data Produksi TPS", "Drill Down & Detail Mesin"],
+    },
+    admin: {
+      initials: "SA",
+      name: "System Admin",
+      title: "System Administrator",
+      modules: ["Manajemen Pengguna", "Peran & Izin", "Monitoring ETL"],
+    },
+  };
+  const currentMeta = roleMeta[role];
+
   const selectQuickRole = (nextRole: Role, demoEmail: string) => {
     setRole(nextRole);
     setEmail(demoEmail);
@@ -2450,42 +3089,81 @@ function Login({ onBack, onSuccess }: { onBack: () => void; onSuccess: (role: Ro
   return (
     <div className="login-shell">
       <aside className="login-story">
-        <button className="back-public" onClick={onBack}>
-          <Icon name="arrow" /> Kembali
-        </button>
-        <Brand />
+        <div className="login-story-top">
+          <Brand />
+          <button type="button" className="back-public" onClick={onBack}>
+            <Icon name="arrow" size={14} /> Kembali
+          </button>
+        </div>
+
         <div className="story-content">
-          <span>SECURE EXECUTIVE ACCESS</span>
-          <h1>Intelligence for every production decision.</h1>
+          <div className="lp-kicker-pill">
+            <span className="status-dot" />
+            SECURE EXECUTIVE ACCESS
+          </div>
+          <h1>
+            Intelligence for every <span className="hero-accent">production decision</span>.
+          </h1>
           <p>
             Akses insight operasional sesuai peran Anda, dari ringkasan eksekutif hingga kontrol
-            kualitas data.
+            kualitas data dan simulasi skenario.
           </p>
-          <div className="story-stat">
-            <div>
-              <b>46</b>
-              <span>Kolom sumber</span>
+
+          <div className="login-preview-card" aria-label="Ringkasan akses peran dan metrik aktif">
+            <div className="login-preview-head">
+              <div className="login-preview-user">
+                <span className="about-role-avatar">{currentMeta.initials}</span>
+                <div>
+                  <b>{currentMeta.name}</b>
+                  <small>{currentMeta.title}</small>
+                </div>
+              </div>
+              <span className="login-live-pill">
+                <i className="status-dot" />
+                TEROTORISASI
+              </span>
             </div>
-            <div>
-              <b>5</b>
-              <span>Model analitik</span>
+
+            <div className="login-preview-modules">
+              {currentMeta.modules.map((mod) => (
+                <span key={mod}>{mod}</span>
+              ))}
             </div>
-            <div>
-              <b>3</b>
-              <span>Peran akses</span>
+
+            <div className="story-stat">
+              <div>
+                <b className="mono">{fmt(previewRows.length)}</b>
+                <span>Record aktif</span>
+              </div>
+              <div>
+                <b className="mono is-positive">{pct(achievement)}</b>
+                <span>Achievement</span>
+              </div>
+              <div>
+                <b className="mono is-positive">{pct(avgOee)}</b>
+                <span>Rata-rata OEE</span>
+              </div>
             </div>
           </div>
         </div>
-        <p className="story-foot">Dataset sintetis · Lingkungan prototipe akademik</p>
+
+        <div className="story-foot">
+          <span>Dataset sintetis · Lingkungan prototipe akademik</span>
+          <span className="mono">Laravel 13 REST API</span>
+        </div>
       </aside>
+
       <main className="login-main">
         <form className="login-card" onSubmit={submit}>
           <div className="mobile-login-brand">
             <Brand />
+            <button type="button" className="back-public" onClick={onBack}>
+              <Icon name="arrow" size={14} /> Kembali
+            </button>
           </div>
           <span className="eyebrow">SELAMAT DATANG KEMBALI</span>
           <h2>Masuk ke Manufacturing Insight</h2>
-          <p>Gunakan akun yang telah diberikan administrator.</p>
+          <p>Pilih peran demo atau gunakan akun yang diberikan administrator.</p>
           {status === "error" && (
             <div className="form-alert error">
               <Icon name="info" />
@@ -2561,13 +3239,13 @@ function Login({ onBack, onSuccess }: { onBack: () => void; onSuccess: (role: Ro
             </div>
           </label>
           <div className="login-options">
-            <label>
+            <label className="login-remember">
               <input
                 type="checkbox"
                 checked={remember}
                 onChange={(e) => setRemember(e.target.checked)}
-              />{" "}
-              Ingat saya
+              />
+              <span>Ingat saya</span>
             </label>
             <button type="button" onClick={() => setStatus("forgot")}>
               Lupa password?
@@ -3085,9 +3763,10 @@ export default function App() {
     setMobileOpen(false);
     setMachineDetail(null);
   };
-  if (experience === "landing") return <Landing onLogin={() => setExperience("login")} />;
+  if (experience === "landing")
+    return <Landing onLogin={() => setExperience("login")} data={allRows} />;
   if (experience === "login")
-    return <Login onBack={() => setExperience("landing")} onSuccess={login} />;
+    return <Login onBack={() => setExperience("landing")} onSuccess={login} data={allRows} />;
 
   const roleLabel = {
     executive: "Executive / Management",
