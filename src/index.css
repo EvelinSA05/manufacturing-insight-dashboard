@@ -2181,6 +2181,42 @@ td small {
   gap: 12px;
   margin-bottom: 14px;
 }
+.data-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.data-subpanel {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font-size: 12.5px;
+}
+.data-subpanel label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.data-subpanel select {
+  height: 32px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  border-radius: 6px;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+.data-subpanel input[type="checkbox"] {
+  accent-color: var(--accent);
+}
 .search-box {
   display: flex;
   align-items: center;
@@ -2189,8 +2225,10 @@ td small {
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   padding: 0 12px;
-  height: 36px;
-  min-width: 260px;
+  height: 38px;
+  flex: 1;
+  min-width: 240px;
+  max-width: 400px;
 }
 .search-box input {
   border: 0;
