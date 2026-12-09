@@ -882,11 +882,13 @@ function BarChart({
                 x={cx}
                 y={h - 8}
                 textAnchor="middle"
-                fontSize="10"
+                fontSize={data.length > 16 ? "8.5" : "10"}
                 fontWeight={isHover ? "700" : "500"}
                 fill={isHover ? "#181A1D" : "#525860"}
               >
-                {d.name.replace("Plant ", "").replace(" Components", "")}
+                {data.length > 16 && i % 3 !== 0 && !isHover
+                  ? ""
+                  : d.name.replace("Plant ", "").replace(" Components", "")}
               </text>
             </g>
           );
@@ -1229,7 +1231,8 @@ function AnalysisPage({
   onMachine: (id: string) => void;
 }) {
   const [message, setMessage] = useState("");
-  const hierarchy = ["Tahun", "Bulan", "Tanggal", "Shift"] as const;
+  const hierarchy = ["Bulan", "Tanggal", "Shift"] as const;
+  const monthNames = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
   const [levelIndex, setLevelIndex] = useState(0);
   const [trail, setTrail] = useState<string[]>([]);
   useEffect(() => {
@@ -1237,44 +1240,64 @@ function AnalysisPage({
     setTrail([]);
   }, [data]);
   const level = hierarchy[levelIndex];
-  const groups =
-    level === "Tahun"
-      ? [
-        {
-          name: "2024",
-          actual: sum(data, "actual"),
-          planned: sum(data, "planned"),
-          defect: sum(data, "defect"),
-          good: sum(data, "good"),
-          cost: sum(data, "cost"),
-          oee: sum(data, "oee") / data.length,
-        },
-      ]
-      : level === "Bulan"
-        ? [
-          {
-            name: "Januari",
-            actual: sum(data, "actual"),
-            planned: sum(data, "planned"),
-            defect: sum(data, "defect"),
-            good: sum(data, "good"),
-            cost: sum(data, "cost"),
-            oee: sum(data, "oee") / data.length,
-          },
-        ]
-        : level === "Tanggal"
-          ? [
-            {
-              name: "01 Jan",
-              actual: sum(data, "actual"),
-              planned: sum(data, "planned"),
-              defect: sum(data, "defect"),
-              good: sum(data, "good"),
-              cost: sum(data, "cost"),
-              oee: sum(data, "oee") / data.length,
-            },
-          ]
-          : aggregate(data, "shift");
+  const scopedData = useMemo(() => {
+    let cur = data;
+    if (trail[0]) {
+      const mIdx = monthNames.indexOf(trail[0]) + 1;
+      if (mIdx > 0) {
+        const mStr = String(mIdx).padStart(2, "0");
+        cur = cur.filter((r) => r.date?.slice(5, 7) === mStr);
+      }
+    }
+    if (trail[1]) {
+      const dayNum = trail[1].split(" ")[0];
+      cur = cur.filter((r) => r.date?.slice(8, 10) === dayNum);
+    }
+    return cur;
+  }, [data, trail]);
+  const groups = useMemo(() => {
+    if (level === "Bulan") {
+      const map = new Map<number, Row[]>();
+      for (const r of scopedData) {
+        const m = r.date ? Number(r.date.slice(5, 7)) : 1;
+        const arr = map.get(m) || [];
+        arr.push(r);
+        map.set(m, arr);
+      }
+      return [...map.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([m, list]) => ({
+          name: monthNames[m - 1] || `B${m}`,
+          actual: sum(list, "actual"),
+          planned: sum(list, "planned"),
+          defect: sum(list, "defect"),
+          good: sum(list, "good"),
+          cost: sum(list, "cost"),
+          oee: sum(list, "oee") / (list.length || 1),
+        }));
+    }
+    if (level === "Tanggal") {
+      const map = new Map<string, Row[]>();
+      for (const r of scopedData) {
+        const d = r.date || "2024-01-01";
+        const arr = map.get(d) || [];
+        arr.push(r);
+        map.set(d, arr);
+      }
+      return [...map.entries()]
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([d, list]) => ({
+          name: `${d.slice(8, 10)} ${trail[0] || ""}`.trim(),
+          actual: sum(list, "actual"),
+          planned: sum(list, "planned"),
+          defect: sum(list, "defect"),
+          good: sum(list, "good"),
+          cost: sum(list, "cost"),
+          oee: sum(list, "oee") / (list.length || 1),
+        }));
+    }
+    return aggregate(scopedData, "shift");
+  }, [level, scopedData, trail]);
   const actual = sum(data, "actual"),
     planned = sum(data, "planned"),
     defect = sum(data, "defect"),
@@ -1290,7 +1313,7 @@ function AnalysisPage({
       setTrail((current) => [...current, name]);
       setLevelIndex((current) => current + 1);
     } else {
-      const record = data.find((row) => row.shift === name);
+      const record = scopedData.find((row) => row.shift === name);
       if (record) onMachine(record.machine);
     }
   };
@@ -1315,7 +1338,7 @@ function AnalysisPage({
       )}
       <div className="drill-toolbar">
         <div className="drill-breadcrumb" aria-label="Breadcrumb drill down">
-          <button onClick={reset}>Overview</button>
+          <button onClick={reset}>Tahun 2024</button>
           {trail.map((item, index) => (
             <span key={`${item}-${index}`}>
               <Icon name="arrow" size={12} />
@@ -1487,7 +1510,7 @@ function AnalysisPage({
               </p>
             </div>
             <span className="chart-context">
-              {trail.length ? trail.join(" / ") : "Seluruh periode 2024"}
+              {trail.length ? `Tahun 2024 / ${trail.join(" / ")}` : "Tahun 2024 (Jan — Des)"}
             </span>
           </div>
           <BarChart
@@ -1521,9 +1544,9 @@ function AnalysisPage({
             />
           ) : (
             <div className="metric-list">
-              {groups
-                .slice(0, 5)
+              {[...groups]
                 .sort((a, b) => b.actual - a.actual)
+                .slice(0, 5)
                 .map((g) => (
                   <div key={g.name}>
                     <span>{g.name}</span>
@@ -1555,7 +1578,7 @@ function AnalysisPage({
             <Icon name="download" /> Ekspor CSV
           </button>
         </div>
-        <DataTable data={data.slice(0, 8)} onMachine={onMachine} />
+        <DataTable data={scopedData.slice(0, 8)} onMachine={onMachine} />
       </Card>
     </>
   );
@@ -1573,17 +1596,14 @@ function MachineDetail({
   const data = contextData.filter((r) => r.machine === id),
     first = data[0];
   return (
-    <div className="detail-overlay">
-      <div className="detail-panel">
+    <div className="detail-overlay" onClick={onBack}>
+      <div className="detail-panel" onClick={(e) => e.stopPropagation()}>
         <div className="detail-breadcrumb">
-          <button onClick={onBack}>Performa Mesin</button>
+          <button onClick={onBack}>← Kembali ke grafik sebelumnya</button>
           <Icon name="arrow" size={12} />
           <b>{id} Detail</b>
         </div>
         <div className="detail-head">
-          <button className="icon-btn" onClick={onBack}>
-            <Icon name="close" />
-          </button>
           <div>
             <span className="eyebrow">DRILL THROUGH · MACHINE DETAIL</span>
             <h2>{id}</h2>
@@ -1591,6 +1611,9 @@ function MachineDetail({
               {first?.machineType} · {data.length} record terkait · Filter dashboard dipertahankan
             </p>
           </div>
+          <button className="outline-btn" onClick={onBack}>
+            ← Kembali
+          </button>
         </div>
         <div className="detail-stats">
           <div>
