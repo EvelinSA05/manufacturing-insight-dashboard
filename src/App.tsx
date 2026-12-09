@@ -3451,7 +3451,6 @@ function Landing({
           <div className="hero-copy">
             <div className="hero-copy-top">
               <div className="lp-kicker-pill">
-                <span className="status-dot" />
                 EXECUTIVE MANUFACTURING INTELLIGENCE
               </div>
               <h1>
@@ -3515,7 +3514,6 @@ function Landing({
             <div className="preview-bar">
               <div className="preview-title">
                 <div className="preview-dot-label">
-                  <span className="status-dot" />
                   <b>Dashboard Eksekutif</b>
                 </div>
                 <span>
@@ -3544,7 +3542,6 @@ function Landing({
                     Biaya &amp; Mesin
                   </button>
                 </div>
-                <span className="preview-tag">DATA DEMONSTRASI</span>
               </div>
             </div>
 
@@ -4062,7 +4059,6 @@ function Login({
 
         <div className="story-content">
           <div className="lp-kicker-pill">
-            <span className="status-dot" />
             SECURE EXECUTIVE ACCESS
           </div>
           <h1>
@@ -4083,7 +4079,6 @@ function Login({
                 </div>
               </div>
               <span className="login-live-pill">
-                <i className="status-dot" />
                 TEROTORISASI
               </span>
             </div>
@@ -4227,7 +4222,7 @@ function Login({
             {status === "idle" && <Icon name="arrow" />}
           </button>
           <p className="demo-hint">
-            Autentikasi terhubung ke Laravel API (`users` table). Password demo: <code>demo1234</code>.
+            Password demo: <code>demo1234</code>.
           </p>
         </form>
       </main>
@@ -4894,10 +4889,7 @@ function AdminDashboard({ navigate }: { navigate: (page: Page) => void }) {
             </div>
             <span>{label}</span>
             <b>{value}</b>
-            <small>
-              <i />
-              {note}
-            </small>
+            <small>{note}</small>
           </Card>
         ))}
       </div>
@@ -4933,14 +4925,12 @@ function AdminDashboard({ navigate }: { navigate: (page: Page) => void }) {
           <span className="eyebrow">AKTIVITAS TERBARU</span>
           <h3>Audit sistem</h3>
           <div className="activity-mini">
-            <i />
             <p>
               <b>Dataset tervalidasi</b>
               <span>Hari ini, 09:42</span>
             </p>
           </div>
           <div className="activity-mini">
-            <i />
             <p>
               <b>Login administrator</b>
               <span>Hari ini, 09:30</span>
