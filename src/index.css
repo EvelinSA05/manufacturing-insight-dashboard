@@ -836,7 +836,24 @@ main > footer {
 }
 .content-grid.wide-left {
   grid-template-columns: 1.65fr 1fr;
-  align-items: start;
+  align-items: stretch;
+}
+.content-grid.wide-left > .card {
+  display: flex;
+  flex-direction: column;
+}
+.content-grid.wide-left > .card > .svg-chart-container,
+.content-grid.wide-left > .card > .donut-row,
+.content-grid.wide-left > .card > .metric-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.content-grid.wide-left > .card > .donut-row {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 20px;
 }
 .content-grid.thirds {
   grid-template-columns: 1fr 1fr 1.08fr;
