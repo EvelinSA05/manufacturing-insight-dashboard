@@ -1334,10 +1334,35 @@ main > footer {
   height: 148px;
   display: grid;
   place-items: center;
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.donut-svg-wrap.is-hovered {
+  transform: scale(1.035);
+}
+.donut-svg-wrap svg {
+  overflow: visible;
+}
+.donut-segment {
+  cursor: pointer;
+  transition: stroke-width 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease, filter 0.2s ease;
+}
+.donut-segment.is-good.is-active {
+  filter: drop-shadow(0 2px 6px rgba(200, 90, 50, 0.28));
+}
+.donut-segment.is-bad.is-active {
+  filter: drop-shadow(0 2px 6px rgba(245, 158, 11, 0.3));
+}
+.donut-segment.is-dimmed {
+  opacity: 0.42;
 }
 .donut-center {
   position: absolute;
   text-align: center;
+  pointer-events: none;
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.donut-center.is-active {
+  transform: scale(1.04);
 }
 .donut-center strong {
   display: block;
@@ -1360,10 +1385,19 @@ main > footer {
   display: grid;
   grid-template-columns: 12px 1fr;
   gap: 2px 8px;
-  padding: 10px 0;
+  margin: 0 -8px;
+  padding: 10px 8px;
+  border-radius: 8px;
   border-bottom: 1px solid var(--border);
   font-size: 12.5px;
   color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+.legend-stack > div:hover,
+.legend-stack > div.is-active {
+  background: var(--bg-canvas);
+  color: var(--text-primary);
 }
 .legend-stack > div:last-child {
   border-bottom: 0;

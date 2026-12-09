@@ -1330,50 +1330,75 @@ function BarChart({
 }
 
 function Donut({ good, bad, label }: { good: number; bad: number; label: string }) {
+  const [hovered, setHovered] = useState<"good" | "bad" | null>(null);
   const total = Math.max(good + bad, 1);
   const p = (good / total) * 100;
+  const badPct = 100 - p;
   const r = 56;
   const c = 2 * Math.PI * r;
   const goodLen = (p / 100) * c;
+  const badLen = Math.max(c - goodLen, 0);
+  const centerPct = hovered === "bad" ? badPct : p;
+  const centerLabel = hovered === "bad" ? "Tenaga & energi" : label;
+
   return (
     <div className="donut-row">
-      <div className="donut-svg-wrap">
+      <div className={`donut-svg-wrap ${hovered ? "is-hovered" : ""}`}>
         <svg viewBox="0 0 148 148" width="148" height="148">
           <circle cx="74" cy="74" r={r} fill="none" stroke="#F1EDE6" strokeWidth="18" />
           <circle
+            className={`donut-segment is-bad ${hovered === "bad" ? "is-active" : ""} ${
+              hovered === "good" ? "is-dimmed" : ""
+            }`}
             cx="74"
             cy="74"
             r={r}
             fill="none"
             stroke="#F59E0B"
-            strokeWidth="18"
-            strokeDasharray={`${c} ${c}`}
+            strokeWidth={hovered === "bad" ? 22 : 18}
+            strokeDasharray={`${badLen} ${c - badLen}`}
+            strokeDashoffset={-goodLen}
             transform="rotate(-90 74 74)"
+            onMouseEnter={() => setHovered("bad")}
+            onMouseLeave={() => setHovered(null)}
           />
           <circle
+            className={`donut-segment is-good ${hovered === "good" ? "is-active" : ""} ${
+              hovered === "bad" ? "is-dimmed" : ""
+            }`}
             cx="74"
             cy="74"
             r={r}
             fill="none"
             stroke="#C85A32"
-            strokeWidth="18"
+            strokeWidth={hovered === "good" ? 22 : 18}
             strokeDasharray={`${goodLen} ${c - goodLen}`}
             strokeLinecap="round"
             transform="rotate(-90 74 74)"
+            onMouseEnter={() => setHovered("good")}
+            onMouseLeave={() => setHovered(null)}
           />
         </svg>
-        <div className="donut-center">
-          <strong>{pct(p)}</strong>
-          <span>{label}</span>
+        <div className={`donut-center ${hovered ? "is-active" : ""}`}>
+          <strong>{pct(centerPct)}</strong>
+          <span>{centerLabel}</span>
         </div>
       </div>
       <div className="legend-stack">
-        <div>
+        <div
+          className={hovered === "good" ? "is-active" : ""}
+          onMouseEnter={() => setHovered("good")}
+          onMouseLeave={() => setHovered(null)}
+        >
           <i className="legend teal" />
           <span>Material</span>
           <b>{usd(good)}</b>
         </div>
-        <div>
+        <div
+          className={hovered === "bad" ? "is-active" : ""}
+          onMouseEnter={() => setHovered("bad")}
+          onMouseLeave={() => setHovered(null)}
+        >
           <i className="legend amber" />
           <span>Tenaga & energi</span>
           <b>{usd(bad)}</b>
