@@ -1711,7 +1711,13 @@ function AnalysisPage({
           <div className="card-head">
             <div>
               <h3>{type === "cost" ? "Komposisi biaya" : "Ringkasan indikator"}</h3>
-              <p>Periode: {periodLabel}</p>
+              <p>
+                {type === "cost"
+                  ? `Periode: ${periodLabel}`
+                  : groups.length > 1
+                    ? `Top ${Math.min(5, groups.length)} tertinggi · Periode: ${periodLabel}`
+                    : `Ringkasan per plant · Periode: ${periodLabel}`}
+              </p>
             </div>
           </div>
           {type === "cost" ? (
