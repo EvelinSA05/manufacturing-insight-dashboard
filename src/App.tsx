@@ -1685,7 +1685,7 @@ function AnalysisPage({
             <div className="chart-context">
               {(levelIndex > 0 || selectedTxId) && (
                 <button className="chart-back-btn" onClick={back}>
-                  ← Kembali
+                  Kembali
                 </button>
               )}
               <span>{periodLabel}</span>
@@ -1722,23 +1722,31 @@ function AnalysisPage({
             />
           ) : (
             <div className="metric-list">
-              {[...groups]
-                .sort((a, b) => b.actual - a.actual)
-                .slice(0, 5)
-                .map((g) => (
-                  <div key={g.name}>
-                    <span>{g.name}</span>
-                    <b>
-                      {type === "quality"
-                        ? g.actual > 0
-                          ? pct((g.defect / g.actual) * 100)
-                          : "—"
-                        : type === "machine"
-                          ? pct(g.oee)
+              {(groups.length > 1
+                ? [...groups].sort((a, b) => b.actual - a.actual).slice(0, 5)
+                : aggregate(kpiData, "plant").sort((a, b) => b.actual - a.actual)
+              ).map((g) => (
+                <div key={g.name}>
+                  <span>{g.name}</span>
+                  <b>
+                    {type === "quality"
+                      ? g.actual > 0
+                        ? pct((g.defect / g.actual) * 100)
+                        : "—"
+                      : type === "machine"
+                        ? pct(g.oee)
+                        : g.planned > 0
+                          ? `${fmt(g.actual)} (${pct((g.actual / g.planned) * 100)})`
                           : fmt(g.actual)}
-                    </b>
-                  </div>
-                ))}
+                  </b>
+                </div>
+              ))}
+              {kpiData.length > 0 && (
+                <div>
+                  <span>Total transaksi</span>
+                  <b>{fmt(kpiData.length)} record</b>
+                </div>
+              )}
             </div>
           )}
         </Card>
