@@ -2994,22 +2994,43 @@ function DataExplorer({
   const [search, setSearch] = useState(""),
     [page, setPage] = useState(1),
     [selected, setSelected] = useState<Row | null>(null),
-    [notice, setNotice] = useState("");
+    [notice, setNotice] = useState(""),
+    [filterOpen, setFilterOpen] = useState(false),
+    [colsOpen, setColsOpen] = useState(false),
+    [statusFilter, setStatusFilter] = useState<"all" | "valid" | "review">("all"),
+    [downtimeFilter, setDowntimeFilter] = useState<"all" | "has" | "none">("all"),
+    [cols, setCols] = useState({
+      plant: true,
+      machine: true,
+      product: true,
+      shift: true,
+      actual: true,
+      cost: true,
+      oee: false,
+      status: true,
+    });
+  useAutoDismiss(notice, () => setNotice(""));
   const filtered = useMemo(
     () =>
-      sourceRows.filter((r) =>
-        Object.values(r).join(" ").toLowerCase().includes(search.toLowerCase()),
-      ),
-    [sourceRows, search],
+      sourceRows.filter((r) => {
+        if (statusFilter === "valid" && r.oee < 70) return false;
+        if (statusFilter === "review" && r.oee >= 70) return false;
+        if (downtimeFilter === "has" && r.downtime <= 0) return false;
+        if (downtimeFilter === "none" && r.downtime > 0) return false;
+        if (!search.trim()) return true;
+        return Object.values(r).join(" ").toLowerCase().includes(search.toLowerCase());
+      }),
+    [sourceRows, search, statusFilter, downtimeFilter],
   );
   const pageRows = filtered.slice((page - 1) * 7, page * 7);
+  const activeSubFilters = (statusFilter !== "all" ? 1 : 0) + (downtimeFilter !== "all" ? 1 : 0);
   return (
     <>
       {notice && (
         <div className="toast">
           <Icon name="check" />
           <div>
-            <b>Kontrol data</b>
+            <b>Ekspor berhasil</b>
             <span>{notice}</span>
           </div>
           <button onClick={() => setNotice("")}>
@@ -3030,37 +3051,118 @@ function DataExplorer({
               }}
             />
           </div>
-          <button
-            className="outline-btn"
-            onClick={() => setNotice("Gunakan kotak pencarian untuk menerapkan filter record.")}
-          >
-            <Icon name="filter" /> Filter
-          </button>
-          <button
-            className="outline-btn"
-            onClick={() => setNotice("Kolom wajib skema sumber tetap ditampilkan pada prototipe.")}
-          >
-            <Icon name="table" /> Kolom
-          </button>
-          <button
-            className="primary-btn"
-            onClick={() => setNotice(`${filtered.length} record diekspor sebagai CSV prototipe.`)}
-          >
-            <Icon name="download" /> Ekspor CSV
-          </button>
+          <div className="data-toolbar-actions">
+            <button
+              className="outline-btn"
+              onClick={() => {
+                setFilterOpen((v) => !v);
+                setColsOpen(false);
+              }}
+            >
+              <Icon name="filter" /> Filter{activeSubFilters > 0 ? ` (${activeSubFilters})` : ""}
+            </button>
+            <button
+              className="outline-btn"
+              onClick={() => {
+                setColsOpen((v) => !v);
+                setFilterOpen(false);
+              }}
+            >
+              <Icon name="table" /> Kolom
+            </button>
+            <button
+              className="primary-btn"
+              onClick={() => {
+                downloadCsv(filtered, "production-records.csv");
+                setNotice(`${fmt(filtered.length)} record diunduh ke production-records.csv.`);
+              }}
+            >
+              <Icon name="download" /> Ekspor CSV
+            </button>
+          </div>
         </div>
+        {filterOpen && (
+          <div className="data-subpanel">
+            <label>
+              Status OEE:
+              <select
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value as "all" | "valid" | "review");
+                  setPage(1);
+                }}
+              >
+                <option value="all">Semua Status</option>
+                <option value="valid">Valid (OEE ≥ 70%)</option>
+                <option value="review">Perlu tinjau (OEE &lt; 70%)</option>
+              </select>
+            </label>
+            <label>
+              Downtime:
+              <select
+                value={downtimeFilter}
+                onChange={(e) => {
+                  setDowntimeFilter(e.target.value as "all" | "has" | "none");
+                  setPage(1);
+                }}
+              >
+                <option value="all">Semua</option>
+                <option value="has">Ada downtime (&gt; 0 jam)</option>
+                <option value="none">Tanpa downtime (0 jam)</option>
+              </select>
+            </label>
+            {activeSubFilters > 0 && (
+              <button
+                className="text-btn"
+                onClick={() => {
+                  setStatusFilter("all");
+                  setDowntimeFilter("all");
+                  setPage(1);
+                }}
+              >
+                Reset filter
+              </button>
+            )}
+          </div>
+        )}
+        {colsOpen && (
+          <div className="data-subpanel">
+            {(
+              [
+                ["plant", "Plant & Dept"],
+                ["machine", "Mesin"],
+                ["product", "Product Line"],
+                ["shift", "Shift"],
+                ["actual", "Actual"],
+                ["cost", "Biaya"],
+                ["oee", "OEE"],
+                ["status", "Status"],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key}>
+                <input
+                  type="checkbox"
+                  checked={cols[key]}
+                  onChange={(e) => setCols((prev) => ({ ...prev, [key]: e.target.checked }))}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        )}
         <div className="table-scroll">
           <table>
             <thead>
               <tr>
                 <th>ID Record</th>
-                <th>Plant & Departemen</th>
-                <th>Mesin</th>
-                <th>Product Line</th>
-                <th>Shift</th>
-                <th className="num">Actual</th>
-                <th className="num">Biaya</th>
-                <th>Status</th>
+                {cols.plant && <th>Plant & Departemen</th>}
+                {cols.machine && <th>Mesin</th>}
+                {cols.product && <th>Product Line</th>}
+                {cols.shift && <th>Shift</th>}
+                {cols.actual && <th className="num">Actual</th>}
+                {cols.cost && <th className="num">Biaya</th>}
+                {cols.oee && <th className="num">OEE</th>}
+                {cols.status && <th>Status</th>}
                 <th />
               </tr>
             </thead>
@@ -3071,27 +3173,36 @@ function DataExplorer({
                     <b>{r.id}</b>
                     <small>{r.date || "01 Jan 2024"}</small>
                   </td>
-                  <td>
-                    {r.plant}
-                    <small>{r.dept}</small>
-                  </td>
-                  <td>
-                    <button className="table-link" onClick={() => onMachine(r.machine)}>
-                      {r.machine}
-                    </button>
-                    <small>{r.machineType}</small>
-                  </td>
-                  <td>{r.product}</td>
-                  <td>
-                    <span className="badge neutral">{r.shift}</span>
-                  </td>
-                  <td className="num">{fmt(r.actual)}</td>
-                  <td className="num">{usd(r.cost)}</td>
-                  <td>
-                    <span className={`badge ${r.oee < 70 ? "danger" : "success"}`}>
-                      {r.oee < 70 ? "Perlu tinjau" : "Valid"}
-                    </span>
-                  </td>
+                  {cols.plant && (
+                    <td>
+                      {r.plant}
+                      <small>{r.dept}</small>
+                    </td>
+                  )}
+                  {cols.machine && (
+                    <td>
+                      <button className="table-link" onClick={() => onMachine(r.machine)}>
+                        {r.machine}
+                      </button>
+                      <small>{r.machineType}</small>
+                    </td>
+                  )}
+                  {cols.product && <td>{r.product}</td>}
+                  {cols.shift && (
+                    <td>
+                      <span className="badge neutral">{r.shift}</span>
+                    </td>
+                  )}
+                  {cols.actual && <td className="num">{fmt(r.actual)}</td>}
+                  {cols.cost && <td className="num">{usd(r.cost)}</td>}
+                  {cols.oee && <td className="num">{pct(r.oee)}</td>}
+                  {cols.status && (
+                    <td>
+                      <span className={`badge ${r.oee < 70 ? "danger" : "success"}`}>
+                        {r.oee < 70 ? "Perlu tinjau" : "Valid"}
+                      </span>
+                    </td>
+                  )}
                   <td>
                     <button className="icon-btn" onClick={() => setSelected(r)}>
                       <Icon name="arrow" />
