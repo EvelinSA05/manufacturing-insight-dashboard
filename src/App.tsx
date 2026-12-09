@@ -1776,7 +1776,7 @@ function AnalysisPage({
         <div className="detail-overlay" onClick={back}>
           <div className="detail-panel" onClick={(e) => e.stopPropagation()}>
             <div className="detail-breadcrumb">
-              <button onClick={back}>← Kembali ke grafik Shift</button>
+              <span>Shift</span>
               <Icon name="arrow" size={12} />
               <b>Transaksi · {periodLabel}</b>
             </div>
@@ -1789,7 +1789,7 @@ function AnalysisPage({
                 </p>
               </div>
               <button className="outline-btn" onClick={back}>
-                ← Kembali
+                Kembali
               </button>
             </div>
             <div className="detail-stats">
@@ -1819,9 +1819,6 @@ function AnalysisPage({
               </div>
               <DataTable data={kpiData} onMachine={onMachine} />
             </Card>
-            <button className="primary-btn full" onClick={back}>
-              Kembali ke grafik Shift
-            </button>
           </div>
         </div>
       )}
@@ -1844,7 +1841,7 @@ function MachineDetail({
     <div className="detail-overlay" onClick={onBack}>
       <div className="detail-panel" onClick={(e) => e.stopPropagation()}>
         <div className="detail-breadcrumb">
-          <button onClick={onBack}>← Kembali ke grafik sebelumnya</button>
+          <span>Performa Mesin</span>
           <Icon name="arrow" size={12} />
           <b>{id} Detail</b>
         </div>
@@ -1857,7 +1854,7 @@ function MachineDetail({
             </p>
           </div>
           <button className="outline-btn" onClick={onBack}>
-            ← Kembali
+            Kembali
           </button>
         </div>
         <div className="detail-stats">
@@ -1887,9 +1884,6 @@ function MachineDetail({
           </div>
           <DataTable data={data} />
         </Card>
-        <button className="primary-btn full" onClick={onBack}>
-          Kembali ke analisis sebelumnya
-        </button>
       </div>
     </div>
   );
