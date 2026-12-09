@@ -1788,7 +1788,7 @@ function AnalysisPage({
                   {periodLabel} · {fmt(kpiData.length)} transaksi · Filter dashboard dipertahankan
                 </p>
               </div>
-              <button className="outline-btn" onClick={back}>
+              <button className="primary-btn" onClick={back}>
                 Kembali
               </button>
             </div>
@@ -1853,7 +1853,7 @@ function MachineDetail({
               {first?.machineType} · {data.length} record terkait · Filter dashboard dipertahankan
             </p>
           </div>
-          <button className="outline-btn" onClick={onBack}>
+          <button className="primary-btn" onClick={onBack}>
             Kembali
           </button>
         </div>
