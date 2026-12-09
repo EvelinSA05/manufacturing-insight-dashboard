@@ -138,4 +138,52 @@ class ProductionController extends Controller
             'latest_run' => EtlRun::orderByDesc('id')->first(),
         ]);
     }
+
+    public function users(): JsonResponse
+    {
+        $list = User::orderBy('id')->get()->map(function (User $u) {
+            $role = match ($u->email) {
+                'nadia.putri@plant-ops.id' => 'Data Analyst',
+                'admin@plant-ops.id' => 'Administrator',
+                default => 'Executive',
+            };
+
+            return [
+                'id' => $u->id,
+                'name' => $u->name,
+                'email' => $u->email,
+                'role' => $role,
+                'status' => 'Aktif',
+            ];
+        });
+
+        return response()->json(['data' => $list]);
+    }
+
+    public function storeUser(Request $request): JsonResponse
+    {
+        $name = trim((string) $request->input('name', ''));
+        $email = trim((string) $request->input('email', ''));
+        $password = (string) $request->input('password', 'demo1234');
+
+        if ($name === '' || $email === '') {
+            return response()->json(['message' => 'Nama dan email wajib diisi.'], 422);
+        }
+
+        $user = User::updateOrCreate(
+            ['email' => $email],
+            ['name' => $name, 'password' => Hash::make($password ?: 'demo1234')],
+        );
+
+        return response()->json([
+            'ok' => true,
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => (string) $request->input('role', 'Executive'),
+                'status' => 'Aktif',
+            ],
+        ], 201);
+    }
 }
