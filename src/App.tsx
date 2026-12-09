@@ -793,7 +793,7 @@ function BarChart({
     1,
   );
   const w = compact ? 380 : 720;
-  const h = compact ? 210 : 250;
+  const h = compact ? 210 : 280;
   const padL = compact ? 58 : 70;
   const padR = 14;
   const padT = 16;
