@@ -820,7 +820,8 @@ main > footer {
   border-top: 1px solid var(--border);
   margin-top: 14px;
   padding-top: 10px;
-  font-size: 12px;
+  font-size: 11px;
+  letter-spacing: -0.01em;
   color: var(--text-secondary);
   display: flex;
   align-items: center;

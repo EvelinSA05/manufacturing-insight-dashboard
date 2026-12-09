@@ -764,10 +764,7 @@ function Kpi({
       <div className="kpi-value">
         {value} {unit && <small>{unit}</small>}
       </div>
-      <div className="kpi-note">
-        <span className="status-dot" />
-        {note}
-      </div>
+      <div className="kpi-note">{note}</div>
     </Card>
   );
 }
@@ -1912,7 +1909,6 @@ function WhatIf({ data }: { data: Row[] }) {
             </span>
           </p>
         </div>
-        <span className="badge warning">Simulasi aktif</span>
       </div>
       <div className="sim-grid">
         <Card className="controls-card">
@@ -4145,7 +4141,6 @@ export default function App() {
         </nav>
         <div className="sidebar-foot">
           <div className="data-status">
-            <span />
             <div>
               <b>
                 {role === "admin"
@@ -4233,15 +4228,6 @@ export default function App() {
               )}
               <div className="title-line">
                 <h1>{pageInfo[page][0]}</h1>
-                {!adminOnly && (
-                  <span className="demo-badge">
-                    {dataSource === "laravel"
-                      ? `${fmt(allRows.length)} RECORD · LARAVEL API`
-                      : datasetLoaded
-                        ? `${fmt(allRows.length)} RECORD · POWER BI`
-                        : "MEMUAT DATA"}
-                  </span>
-                )}
               </div>
               <p>{pageInfo[page][1]}</p>
             </div>
@@ -4310,7 +4296,6 @@ export default function App() {
                 </select>
               </label>
               <div className="last-update">
-                <span className="status-dot" />
                 Terakhir diperbarui
                 <br />
                 <b>Preview session</b>
