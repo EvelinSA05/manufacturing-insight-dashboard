@@ -1235,53 +1235,230 @@ function Dashboard({ data, navigate }: { data: Row[]; navigate: (p: Page) => voi
   );
 }
 
-function AnalysisPage({
-  type,
-  data,
-  onMachine,
-}: {
-  type: "production" | "quality" | "machine" | "cost";
-  data: Row[];
-  onMachine: (id: string) => void;
-}) {
-  const [message, setMessage] = useState("");
-  const hierarchy = ["Tahun", "Bulan", "Tanggal", "Shift"] as const;
-  const monthNames = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+const DRILL_HIERARCHY = ["Tahun", "Bulan", "Tanggal", "Shift", "Transaksi"] as const;
+type DrillLevel = (typeof DRILL_HIERARCHY)[number];
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+
+type KpiConfigItem = {
+  label: string;
+  value: string;
+  unit?: string;
+  icon: string;
+  tone?: string;
+  note: string;
+};
+
+function buildAnalysisKpis(
+  type: "production" | "quality" | "machine" | "cost",
+  rowsScope: Row[],
+  periodLabel: string,
+): KpiConfigItem[] {
+  const hasData = rowsScope.length > 0;
+  const actual = sum(rowsScope, "actual");
+  const planned = sum(rowsScope, "planned");
+  const defect = sum(rowsScope, "defect");
+  const good = sum(rowsScope, "good");
+  const countNote = hasData ? `${periodLabel} · ${fmt(rowsScope.length)} transaksi` : "Data tidak tersedia";
+
+  if (type === "production") {
+    return [
+      {
+        label: "Produksi aktual",
+        value: hasData ? fmt(actual) : "—",
+        unit: hasData ? "unit" : undefined,
+        icon: "chart",
+        note: countNote,
+      },
+      {
+        label: "Produksi terencana",
+        value: hasData ? fmt(planned) : "—",
+        unit: hasData ? "unit" : undefined,
+        icon: "target",
+        tone: "blue",
+        note: hasData ? `Target ${periodLabel}` : "Data tidak tersedia",
+      },
+      {
+        label: "Achievement rate",
+        value: hasData && planned > 0 ? pct((actual / planned) * 100) : "—",
+        icon: "target",
+        tone: "green",
+        note: hasData && planned > 0 ? `Actual ÷ planned (${periodLabel})` : "Data tidak tersedia",
+      },
+      {
+        label: "Selisih produksi",
+        value: hasData ? fmt(actual - planned) : "—",
+        unit: hasData ? "unit" : undefined,
+        icon: "chart",
+        tone: "red",
+        note: hasData ? `Actual − planned (${periodLabel})` : "Data tidak tersedia",
+      },
+    ];
+  }
+
+  if (type === "quality") {
+    return [
+      {
+        label: "Good production",
+        value: hasData ? fmt(good) : "—",
+        unit: hasData ? "unit" : undefined,
+        icon: "check",
+        tone: "green",
+        note: countNote,
+      },
+      {
+        label: "Total defect",
+        value: hasData ? fmt(defect) : "—",
+        unit: hasData ? "unit" : undefined,
+        icon: "shield",
+        tone: "red",
+        note: hasData ? `Akumulasi ${periodLabel}` : "Data tidak tersedia",
+      },
+      {
+        label: "Defect rate",
+        value: hasData && actual > 0 ? pct((defect / actual) * 100) : "—",
+        icon: "shield",
+        tone: "red",
+        note: hasData && actual > 0 ? `Defect ÷ actual (${periodLabel})` : "Data tidak tersedia",
+      },
+      {
+        label: "Quality rate",
+        value: hasData && actual > 0 ? pct((good / actual) * 100) : "—",
+        icon: "check",
+        tone: "green",
+        note: hasData && actual > 0 ? `Good ÷ actual (${periodLabel})` : "Data tidak tersedia",
+      },
+    ];
+  }
+
+  if (type === "machine") {
+    return [
+      {
+        label: "Rata-rata OEE",
+        value: hasData ? pct(sum(rowsScope, "oee") / rowsScope.length) : "—",
+        icon: "machine",
+        note: countNote,
+      },
+      {
+        label: "Total runtime",
+        value: hasData
+          ? sum(rowsScope, "run").toLocaleString("id-ID", { maximumFractionDigits: 1 })
+          : "—",
+        unit: hasData ? "jam" : undefined,
+        icon: "chart",
+        tone: "blue",
+        note: hasData ? `Operasional ${periodLabel}` : "Data tidak tersedia",
+      },
+      {
+        label: "Total downtime",
+        value: hasData ? sum(rowsScope, "downtime").toLocaleString("id-ID") : "—",
+        unit: hasData ? "jam" : undefined,
+        icon: "machine",
+        tone: "red",
+        note: hasData ? `Downtime ${periodLabel}` : "Data tidak tersedia",
+      },
+      {
+        label: "Mesin terpantau",
+        value: hasData ? String(new Set(rowsScope.map((r) => r.machine)).size) : "—",
+        icon: "machine",
+        tone: "green",
+        note: hasData ? `Mesin unik (${periodLabel})` : "Data tidak tersedia",
+      },
+    ];
+  }
+
+  return [
+    {
+      label: "Total biaya",
+      value: hasData ? usd(sum(rowsScope, "cost")) : "—",
+      icon: "wallet",
+      tone: "navy",
+      note: countNote,
+    },
+    {
+      label: "Biaya material",
+      value: hasData ? usd(sum(rowsScope, "material")) : "—",
+      icon: "wallet",
+      note: hasData ? `Material ${periodLabel}` : "Data tidak tersedia",
+    },
+    {
+      label: "Biaya tenaga kerja",
+      value: hasData ? usd(sum(rowsScope, "labor")) : "—",
+      icon: "wallet",
+      tone: "blue",
+      note: hasData ? `Tenaga kerja ${periodLabel}` : "Data tidak tersedia",
+    },
+    {
+      label: "Biaya energi",
+      value: hasData ? usd(sum(rowsScope, "energy")) : "—",
+      icon: "wallet",
+      tone: "green",
+      note: hasData ? `Energi ${periodLabel}` : "Data tidak tersedia",
+    },
+  ];
+}
+
+function useDrillDown(data: Row[]) {
   const [levelIndex, setLevelIndex] = useState(0);
   const [trail, setTrail] = useState<string[]>([]);
+  const [selectedTxId, setSelectedTxId] = useState<string | null>(null);
+
   useEffect(() => {
     setLevelIndex(0);
     setTrail([]);
+    setSelectedTxId(null);
   }, [data]);
-  const level = hierarchy[levelIndex];
+
+  const level: DrillLevel = DRILL_HIERARCHY[levelIndex];
+  const selectedYear = trail[0] ?? null;
+  const selectedMonth = trail[1] ?? null;
+  const selectedDate = trail[2] ?? null;
+  const selectedShift = trail[3] ?? null;
+
   const scopedData = useMemo(() => {
     let cur = data;
-    if (trail[1]) {
-      const mIdx = monthNames.indexOf(trail[1]) + 1;
+    if (selectedYear) {
+      cur = cur.filter((r) => (r.date ? r.date.startsWith(selectedYear) : selectedYear === "2024"));
+    }
+    if (selectedMonth) {
+      const mIdx = MONTH_NAMES.indexOf(selectedMonth) + 1;
       if (mIdx > 0) {
         const mStr = String(mIdx).padStart(2, "0");
         cur = cur.filter((r) => r.date?.slice(5, 7) === mStr);
       }
     }
-    if (trail[2]) {
-      const dayNum = trail[2].split(" ")[0];
+    if (selectedDate) {
+      const dayNum = selectedDate.split(" ")[0];
       cur = cur.filter((r) => r.date?.slice(8, 10) === dayNum);
     }
+    if (selectedShift) {
+      cur = cur.filter((r) => r.shift === selectedShift);
+    }
     return cur;
-  }, [data, trail]);
+  }, [data, selectedYear, selectedMonth, selectedDate, selectedShift]);
+
+  const kpiData = useMemo(() => {
+    if (level === "Transaksi" && selectedTxId) {
+      const match = scopedData.filter((r) => r.id === selectedTxId);
+      if (match.length > 0) return match;
+    }
+    return scopedData;
+  }, [level, scopedData, selectedTxId]);
+
   const groups = useMemo(() => {
     if (level === "Tahun") {
-      return [
-        {
-          name: "2024",
-          actual: sum(scopedData, "actual"),
-          planned: sum(scopedData, "planned"),
-          defect: sum(scopedData, "defect"),
-          good: sum(scopedData, "good"),
-          cost: sum(scopedData, "cost"),
-          oee: sum(scopedData, "oee") / (scopedData.length || 1),
-        },
-      ];
+      const years = [...new Set(scopedData.map((r) => (r.date ? r.date.slice(0, 4) : "2024")))].sort();
+      return years.map((yr) => {
+        const list = scopedData.filter((r) => (r.date ? r.date.slice(0, 4) === yr : yr === "2024"));
+        return {
+          name: yr,
+          actual: sum(list, "actual"),
+          planned: sum(list, "planned"),
+          defect: sum(list, "defect"),
+          good: sum(list, "good"),
+          cost: sum(list, "cost"),
+          oee: sum(list, "oee") / (list.length || 1),
+        };
+      });
     }
     if (level === "Bulan") {
       const map = new Map<number, Row[]>();
@@ -1294,7 +1471,7 @@ function AnalysisPage({
       return [...map.entries()]
         .sort((a, b) => a[0] - b[0])
         .map(([m, list]) => ({
-          name: monthNames[m - 1] || `B${m}`,
+          name: MONTH_NAMES[m - 1] || `B${m}`,
           actual: sum(list, "actual"),
           planned: sum(list, "planned"),
           defect: sum(list, "defect"),
@@ -1314,7 +1491,7 @@ function AnalysisPage({
       return [...map.entries()]
         .sort((a, b) => a[0].localeCompare(b[0]))
         .map(([d, list]) => ({
-          name: `${d.slice(8, 10)} ${trail[1] || ""}`.trim(),
+          name: `${d.slice(8, 10)} ${selectedMonth || ""}`.trim(),
           actual: sum(list, "actual"),
           planned: sum(list, "planned"),
           defect: sum(list, "defect"),
@@ -1323,32 +1500,108 @@ function AnalysisPage({
           oee: sum(list, "oee") / (list.length || 1),
         }));
     }
-    return aggregate(scopedData, "shift");
-  }, [level, scopedData, trail]);
-  const actual = sum(data, "actual"),
-    planned = sum(data, "planned"),
-    defect = sum(data, "defect"),
-    good = sum(data, "good");
+    if (level === "Shift") {
+      return aggregate(scopedData, "shift").sort((a, b) => a.name.localeCompare(b.name));
+    }
+    return scopedData.slice(0, 20).map((r) => ({
+      name: r.id,
+      actual: r.actual,
+      planned: r.planned,
+      defect: r.defect,
+      good: r.good,
+      cost: r.cost,
+      oee: r.oee,
+    }));
+  }, [level, scopedData, selectedMonth]);
+
+  const drill = (name: string) => {
+    if (levelIndex < DRILL_HIERARCHY.length - 1) {
+      setSelectedTxId(null);
+      setTrail((current) => [...current, name]);
+      setLevelIndex((current) => current + 1);
+    } else {
+      setSelectedTxId((prev) => (prev === name ? null : name));
+    }
+  };
+
+  const goToLevel = (index: number) => {
+    const safeIdx = Math.max(0, Math.min(index, DRILL_HIERARCHY.length - 1));
+    setSelectedTxId(null);
+    setLevelIndex(safeIdx);
+    setTrail((current) => current.slice(0, safeIdx));
+  };
+
+  const back = () => {
+    if (selectedTxId) {
+      setSelectedTxId(null);
+    } else if (levelIndex > 0) {
+      goToLevel(levelIndex - 1);
+    }
+  };
+
+  const reset = () => goToLevel(0);
+
+  const periodLabel = selectedTxId
+    ? selectedTxId
+    : trail.length > 0
+      ? trail.join(" · ")
+      : "Tahun 2024";
+
+  return {
+    hierarchy: DRILL_HIERARCHY,
+    levelIndex,
+    level,
+    trail,
+    selectedTxId,
+    setSelectedTxId,
+    scopedData,
+    kpiData,
+    groups,
+    periodLabel,
+    drill,
+    goToLevel,
+    back,
+    reset,
+  };
+}
+
+function AnalysisPage({
+  type,
+  data,
+  onMachine,
+}: {
+  type: "production" | "quality" | "machine" | "cost";
+  data: Row[];
+  onMachine: (id: string) => void;
+}) {
+  const [message, setMessage] = useState("");
+  const {
+    hierarchy,
+    levelIndex,
+    level,
+    trail,
+    selectedTxId,
+    setSelectedTxId,
+    scopedData,
+    kpiData,
+    groups,
+    periodLabel,
+    drill,
+    goToLevel,
+    back,
+    reset,
+  } = useDrillDown(data);
+
+  const kpis = useMemo(
+    () => buildAnalysisKpis(type, kpiData, periodLabel),
+    [type, kpiData, periodLabel],
+  );
   const title = {
     production: "Pencapaian produksi",
     quality: "Performa kualitas",
     machine: "Perbandingan OEE mesin",
     cost: "Biaya produksi",
   }[type];
-  const drill = (name: string) => {
-    if (levelIndex < hierarchy.length - 1) {
-      setTrail((current) => [...current, name]);
-      setLevelIndex((current) => current + 1);
-    } else {
-      const record = scopedData.find((row) => row.shift === name);
-      if (record) onMachine(record.machine);
-    }
-  };
-  const goToLevel = (index: number) => {
-    setLevelIndex(index);
-    setTrail((current) => current.slice(0, index));
-  };
-  const reset = () => goToLevel(0);
   return (
     <>
       {message && (
@@ -1364,138 +1617,9 @@ function AnalysisPage({
         </div>
       )}
       <div className="kpi-grid four">
-        {type === "production" && (
-          <>
-            <Kpi
-              label="Produksi aktual"
-              value={fmt(actual)}
-              unit="unit"
-              icon="chart"
-              note="Dari data terfilter"
-            />
-            <Kpi
-              label="Produksi terencana"
-              value={fmt(planned)}
-              unit="unit"
-              icon="target"
-              tone="blue"
-              note="Basis pencapaian"
-            />
-            <Kpi
-              label="Achievement rate"
-              value={pct((actual / planned) * 100)}
-              icon="target"
-              tone="green"
-              note="Actual ÷ planned"
-            />
-            <Kpi
-              label="Selisih produksi"
-              value={fmt(actual - planned)}
-              unit="unit"
-              icon="chart"
-              tone="red"
-              note="Actual − planned"
-            />
-          </>
-        )}
-        {type === "quality" && (
-          <>
-            <Kpi
-              label="Good production"
-              value={fmt(good)}
-              unit="unit"
-              icon="check"
-              tone="green"
-              note="Actual − defect"
-            />
-            <Kpi
-              label="Total defect"
-              value={fmt(defect)}
-              unit="unit"
-              icon="shield"
-              tone="red"
-              note="Dari data terfilter"
-            />
-            <Kpi
-              label="Defect rate"
-              value={pct((defect / actual) * 100)}
-              icon="shield"
-              tone="red"
-              note="Defect ÷ actual"
-            />
-            <Kpi
-              label="Quality rate"
-              value={pct((good / actual) * 100)}
-              icon="check"
-              tone="green"
-              note="Good ÷ actual"
-            />
-          </>
-        )}
-        {type === "machine" && (
-          <>
-            <Kpi
-              label="Rata-rata OEE"
-              value={pct(sum(data, "oee") / data.length)}
-              icon="machine"
-              note="Rata-rata record"
-            />
-            <Kpi
-              label="Total runtime"
-              value={sum(data, "run").toLocaleString("id-ID", { maximumFractionDigits: 1 })}
-              unit="jam"
-              icon="chart"
-              tone="blue"
-              note="Actual run time"
-            />
-            <Kpi
-              label="Total downtime"
-              value={sum(data, "downtime").toLocaleString("id-ID")}
-              unit="jam"
-              icon="machine"
-              tone="red"
-              note="Downtime terukur"
-            />
-            <Kpi
-              label="Mesin terpantau"
-              value={String(new Set(data.map((r) => r.machine)).size)}
-              icon="machine"
-              tone="green"
-              note="Unique machine ID"
-            />
-          </>
-        )}
-        {type === "cost" && (
-          <>
-            <Kpi
-              label="Total biaya"
-              value={usd(sum(data, "cost"))}
-              icon="wallet"
-              tone="navy"
-              note="Total production cost"
-            />
-            <Kpi
-              label="Biaya material"
-              value={usd(sum(data, "material"))}
-              icon="wallet"
-              note="Komponen sumber"
-            />
-            <Kpi
-              label="Biaya tenaga kerja"
-              value={usd(sum(data, "labor"))}
-              icon="wallet"
-              tone="blue"
-              note="Komponen sumber"
-            />
-            <Kpi
-              label="Biaya energi"
-              value={usd(sum(data, "energy"))}
-              icon="wallet"
-              tone="green"
-              note="Komponen sumber"
-            />
-          </>
-        )}
+        {kpis.map((item) => (
+          <Kpi key={item.label} {...item} />
+        ))}
       </div>
       <div className="drill-toolbar">
         <div className="drill-breadcrumb" aria-label="Breadcrumb drill down">
@@ -1505,22 +1629,42 @@ function AnalysisPage({
           {trail.map((item, index) => (
             <span key={`${item}-${index}`}>
               <Icon name="arrow" size={12} />
-              <button onClick={() => goToLevel(index + 1)}>{item}</button>
+              <button
+                className={index + 1 === levelIndex && !selectedTxId ? "active" : ""}
+                onClick={() => goToLevel(index + 1)}
+              >
+                {item}
+              </button>
             </span>
           ))}
-          <Icon name="arrow" size={12} />
-          <b>{level}</b>
+          {selectedTxId ? (
+            <span>
+              <Icon name="arrow" size={12} />
+              <button onClick={() => setSelectedTxId(null)}>{level}</button>
+              <Icon name="arrow" size={12} />
+              <b>{selectedTxId}</b>
+            </span>
+          ) : (
+            <span>
+              <Icon name="arrow" size={12} />
+              <b>{level}</b>
+            </span>
+          )}
         </div>
         <div className="drill-actions">
-          <span className="badge info">Level: {level}</span>
+          <span className="badge info">Level: {selectedTxId ? "Transaksi (Detail)" : level}</span>
           <button
             className="outline-btn"
-            disabled={levelIndex === 0}
-            onClick={() => goToLevel(levelIndex - 1)}
+            disabled={levelIndex === 0 && !selectedTxId}
+            onClick={back}
           >
             Kembali satu level
           </button>
-          <button className="outline-btn" disabled={levelIndex === 0} onClick={reset}>
+          <button
+            className="outline-btn"
+            disabled={levelIndex === 0 && !selectedTxId}
+            onClick={reset}
+          >
             Reset overview
           </button>
         </div>
@@ -1533,18 +1677,18 @@ function AnalysisPage({
                 {title} · {level}
               </h3>
               <p>
-                {level === "Shift"
-                  ? "Klik shift untuk membuka detail transaksi mesin"
+                {level === "Transaksi"
+                  ? "Klik bar transaksi untuk fokus KPI, atau klik mesin di tabel"
                   : `Klik bar untuk drill down ke ${hierarchy[levelIndex + 1]}`}
               </p>
             </div>
             <div className="chart-context">
-              {levelIndex > 0 && (
-                <button className="chart-back-btn" onClick={() => goToLevel(levelIndex - 1)}>
-                  Kembali
+              {(levelIndex > 0 || selectedTxId) && (
+                <button className="chart-back-btn" onClick={back}>
+                  ← Kembali
                 </button>
               )}
-              <span>{trail.length ? trail.join(" / ") : "Seluruh periode 2024"}</span>
+              <span>{periodLabel}</span>
             </div>
           </div>
           <BarChart
@@ -1567,13 +1711,13 @@ function AnalysisPage({
           <div className="card-head">
             <div>
               <h3>{type === "cost" ? "Komposisi biaya" : "Ringkasan indikator"}</h3>
-              <p>Data sampel terfilter</p>
+              <p>Periode: {periodLabel}</p>
             </div>
           </div>
           {type === "cost" ? (
             <Donut
-              good={sum(data, "material")}
-              bad={sum(data, "labor") + sum(data, "energy")}
+              good={sum(kpiData, "material")}
+              bad={sum(kpiData, "labor") + sum(kpiData, "energy")}
               label="Material"
             />
           ) : (
@@ -1586,7 +1730,9 @@ function AnalysisPage({
                     <span>{g.name}</span>
                     <b>
                       {type === "quality"
-                        ? pct((g.defect / g.actual) * 100)
+                        ? g.actual > 0
+                          ? pct((g.defect / g.actual) * 100)
+                          : "—"
                         : type === "machine"
                           ? pct(g.oee)
                           : fmt(g.actual)}
@@ -1600,19 +1746,21 @@ function AnalysisPage({
       <Card>
         <div className="card-head">
           <div>
-            <h3>Tabel perbandingan</h3>
-            <p>Record sumber untuk konteks analisis</p>
+            <h3>{level === "Transaksi" ? "Tabel transaksi" : "Tabel perbandingan"}</h3>
+            <p>
+              {fmt(kpiData.length)} record untuk konteks: {periodLabel}
+            </p>
           </div>
           <button
             className="outline-btn"
             onClick={() =>
-              setMessage(`Data ${title.toLowerCase()} diekspor sebagai CSV prototipe.`)
+              setMessage(`Data ${title.toLowerCase()} (${periodLabel}) diekspor sebagai CSV.`)
             }
           >
             <Icon name="download" /> Ekspor CSV
           </button>
         </div>
-        <DataTable data={scopedData.slice(0, 8)} onMachine={onMachine} />
+        <DataTable data={kpiData} onMachine={onMachine} />
       </Card>
     </>
   );
@@ -3789,6 +3937,7 @@ export default function App() {
   }, [experience, role, page]);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [dateRange, setDateRange] = useState("2024");
   const [plant, setPlant] = useState("Semua Plant");
   const [department, setDepartment] = useState("Semua Departemen");
   const [product, setProduct] = useState("Semua Product Line");
@@ -3853,12 +4002,13 @@ export default function App() {
     () =>
       allRows.filter(
         (r) =>
+          (dateRange === "2024" || r.date === "2024-01-01") &&
           (plant === "Semua Plant" || r.plant === plant) &&
           (department === "Semua Departemen" || r.dept === department) &&
           (product === "Semua Product Line" || r.product === product) &&
           (shift === "Semua Shift" || r.shift === shift),
       ),
-    [allRows, plant, department, product, shift],
+    [allRows, dateRange, plant, department, product, shift],
   );
   const navigate = (p: Page) => {
     setPage(p);
@@ -4061,7 +4211,7 @@ export default function App() {
             <div className="filter-bar">
               <label className="period-control">
                 Rentang tanggal
-                <select defaultValue="2024">
+                <select value={dateRange} onChange={(e) => setDateRange(e.target.value)}>
                   <option value="2024">01 Jan — 31 Des 2024</option>
                   <option value="sample">01 Januari 2024</option>
                 </select>
@@ -4137,6 +4287,7 @@ export default function App() {
                 ))}
               {(["production", "quality", "machine", "cost"] as Page[]).includes(page) && (
                 <AnalysisPage
+                  key={page}
                   type={page as "production" | "quality" | "machine" | "cost"}
                   data={data}
                   onMachine={setMachineDetail}
