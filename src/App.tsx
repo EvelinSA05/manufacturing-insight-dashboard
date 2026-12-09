@@ -1231,7 +1231,7 @@ function AnalysisPage({
   onMachine: (id: string) => void;
 }) {
   const [message, setMessage] = useState("");
-  const hierarchy = ["Bulan", "Tanggal", "Shift"] as const;
+  const hierarchy = ["Tahun", "Bulan", "Tanggal", "Shift"] as const;
   const monthNames = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
   const [levelIndex, setLevelIndex] = useState(0);
   const [trail, setTrail] = useState<string[]>([]);
@@ -1242,20 +1242,33 @@ function AnalysisPage({
   const level = hierarchy[levelIndex];
   const scopedData = useMemo(() => {
     let cur = data;
-    if (trail[0]) {
-      const mIdx = monthNames.indexOf(trail[0]) + 1;
+    if (trail[1]) {
+      const mIdx = monthNames.indexOf(trail[1]) + 1;
       if (mIdx > 0) {
         const mStr = String(mIdx).padStart(2, "0");
         cur = cur.filter((r) => r.date?.slice(5, 7) === mStr);
       }
     }
-    if (trail[1]) {
-      const dayNum = trail[1].split(" ")[0];
+    if (trail[2]) {
+      const dayNum = trail[2].split(" ")[0];
       cur = cur.filter((r) => r.date?.slice(8, 10) === dayNum);
     }
     return cur;
   }, [data, trail]);
   const groups = useMemo(() => {
+    if (level === "Tahun") {
+      return [
+        {
+          name: "2024",
+          actual: sum(scopedData, "actual"),
+          planned: sum(scopedData, "planned"),
+          defect: sum(scopedData, "defect"),
+          good: sum(scopedData, "good"),
+          cost: sum(scopedData, "cost"),
+          oee: sum(scopedData, "oee") / (scopedData.length || 1),
+        },
+      ];
+    }
     if (level === "Bulan") {
       const map = new Map<number, Row[]>();
       for (const r of scopedData) {
@@ -1287,7 +1300,7 @@ function AnalysisPage({
       return [...map.entries()]
         .sort((a, b) => a[0].localeCompare(b[0]))
         .map(([d, list]) => ({
-          name: `${d.slice(8, 10)} ${trail[0] || ""}`.trim(),
+          name: `${d.slice(8, 10)} ${trail[1] || ""}`.trim(),
           actual: sum(list, "actual"),
           planned: sum(list, "planned"),
           defect: sum(list, "defect"),
@@ -1338,7 +1351,9 @@ function AnalysisPage({
       )}
       <div className="drill-toolbar">
         <div className="drill-breadcrumb" aria-label="Breadcrumb drill down">
-          <button onClick={reset}>Tahun 2024</button>
+          <button className={levelIndex === 0 ? "active" : ""} onClick={reset}>
+            Overview
+          </button>
           {trail.map((item, index) => (
             <span key={`${item}-${index}`}>
               <Icon name="arrow" size={12} />
@@ -1509,9 +1524,14 @@ function AnalysisPage({
                   : `Klik bar untuk drill down ke ${hierarchy[levelIndex + 1]}`}
               </p>
             </div>
-            <span className="chart-context">
-              {trail.length ? `Tahun 2024 / ${trail.join(" / ")}` : "Tahun 2024 (Jan — Des)"}
-            </span>
+            <div className="chart-context">
+              {levelIndex > 0 && (
+                <button className="chart-back-btn" onClick={() => goToLevel(levelIndex - 1)}>
+                  ← Kembali
+                </button>
+              )}
+              <span>{trail.length ? trail.join(" / ") : "Seluruh periode 2024"}</span>
+            </div>
           </div>
           <BarChart
             title={title}
