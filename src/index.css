@@ -495,32 +495,90 @@
   position: absolute;
   right: 0;
   top: 46px;
-  width: 300px;
+  width: 320px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
-  padding: 16px;
+  padding: 14px;
   z-index: 50;
 }
-.notification-popover b {
-  display: block;
-  font-size: 13px;
-  margin-bottom: 6px;
+.notif-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
 }
-.notification-popover p {
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  margin-bottom: 12px;
+.notif-head b {
+  font-size: 13.5px;
 }
-.notification-popover button {
+.notif-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  margin-bottom: 10px;
+}
+.notif-item {
   width: 100%;
-  padding: 7px 12px;
-  border-radius: 6px;
+  text-align: left;
+  padding: 9px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+  transition: border-color 0.15s;
+}
+.notif-item.unread {
+  background: var(--accent-soft);
+  border-color: rgba(200, 90, 50, 0.28);
+}
+.notif-item:hover {
+  border-color: var(--accent);
+}
+.notif-item b {
+  display: block;
+  font-size: 12.5px;
+  margin-bottom: 2px;
+}
+.notif-item p {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin: 0;
+}
+.notif-item small {
+  display: block;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+.notif-mark-btn {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 7px;
   border: 1px solid var(--border);
   background: var(--bg-subtle);
   font-size: 12px;
   font-weight: 600;
+}
+.bell-count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--accent);
+  color: #fff;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 10px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid #fff;
 }
 
 .mobile-menu {
