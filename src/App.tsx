@@ -1561,7 +1561,7 @@ function Dashboard({
   }, [data, plants, periodLabel]);
   return (
     <>
-      <div className="kpi-grid">
+      <div className="kpi-grid seven">
         <Kpi
           label="Produksi aktual"
           value={fmt(actual)}
@@ -1577,6 +1577,14 @@ function Dashboard({
           note={`${fmt(planned)} unit terencana`}
         />
         <Kpi
+          label="Production gap"
+          value={fmt(actual - planned)}
+          unit="unit"
+          icon="chart"
+          tone="red"
+          note="Actual − planned"
+        />
+        <Kpi
           label="Defect rate"
           value={pct(actual > 0 ? (defect / actual) * 100 : 0)}
           icon="shield"
@@ -1588,7 +1596,15 @@ function Dashboard({
           value={pct(data.length > 0 ? sum(data, "oee") / data.length : 0)}
           icon="machine"
           tone="green"
-          note={`${sum(data, "downtime").toLocaleString("id-ID")} jam downtime`}
+          note={`Rata-rata ${fmt(data.length)} record`}
+        />
+        <Kpi
+          label="Total downtime"
+          value={sum(data, "downtime").toLocaleString("id-ID", { maximumFractionDigits: 1 })}
+          unit="jam"
+          icon="machine"
+          tone="red"
+          note="Akumulasi downtime mesin"
         />
         <Kpi
           label="Total biaya produksi"
