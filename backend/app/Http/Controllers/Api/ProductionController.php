@@ -5,12 +5,43 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\EtlRun;
 use App\Models\ProductionRecord;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Hash;
 
 class ProductionController extends Controller
 {
+    public function login(Request $request): JsonResponse
+    {
+        $email = trim((string) $request->input('email', ''));
+        $password = (string) $request->input('password', '');
+
+        $user = User::where('email', $email)->first();
+        if (! $user || ! Hash::check($password, $user->password)) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Email atau password salah.',
+            ], 401);
+        }
+
+        $role = match ($user->email) {
+            'nadia.putri@plant-ops.id' => 'analyst',
+            'admin@plant-ops.id' => 'admin',
+            default => 'executive',
+        };
+
+        return response()->json([
+            'ok' => true,
+            'user' => [
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => $role,
+            ],
+        ]);
+    }
+
     public function health(): JsonResponse
     {
         return response()->json([
