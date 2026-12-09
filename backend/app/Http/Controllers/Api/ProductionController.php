@@ -18,6 +18,19 @@ class ProductionController extends Controller
         $email = trim((string) $request->input('email', ''));
         $password = (string) $request->input('password', '');
 
+        if (User::count() === 0) {
+            foreach ([
+                ['name' => 'Aditya Rahman', 'email' => 'aditya.rahman@plant-ops.id'],
+                ['name' => 'Nadia Putri', 'email' => 'nadia.putri@plant-ops.id'],
+                ['name' => 'System Admin', 'email' => 'admin@plant-ops.id'],
+            ] as $u) {
+                User::updateOrCreate(
+                    ['email' => $u['email']],
+                    ['name' => $u['name'], 'password' => Hash::make('demo1234')],
+                );
+            }
+        }
+
         $user = User::where('email', $email)->first();
         if (! $user || ! Hash::check($password, $user->password)) {
             return response()->json([
