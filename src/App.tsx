@@ -778,21 +778,23 @@ function BarChart({
   secondary,
   title,
   onSelect,
+  compact = false,
 }: {
   data: any[];
   primary?: string;
   secondary?: string;
   title: string;
   onSelect?: (name: string) => void;
+  compact?: boolean;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const max = Math.max(
     ...data.map((d) => Math.max(d[primary] || 0, secondary ? d[secondary] || 0 : 0)),
     1,
   );
-  const w = 540;
-  const h = 195;
-  const padL = 64;
+  const w = compact ? 360 : 560;
+  const h = compact ? 220 : 195;
+  const padL = compact ? 58 : 66;
   const padR = 14;
   const padT = 14;
   const padB = 28;
@@ -804,7 +806,7 @@ function BarChart({
 
   return (
     <div className="svg-chart-container" aria-label={title}>
-      <svg viewBox={`0 0 ${w} ${h}`} width="100%" height="100%" preserveAspectRatio="none">
+      <svg viewBox={`0 0 ${w} ${h}`} width="100%" height="100%" preserveAspectRatio="xMidYMid meet">
         {ticks.map((t) => {
           const y = padT + plotH * (1 - t);
           return (
@@ -1158,6 +1160,7 @@ function Dashboard({ data, navigate }: { data: Row[]; navigate: (p: Page) => voi
             title="Achievement per plant"
             data={plants}
             secondary="planned"
+            compact
             onSelect={() => navigate("production")}
           />
         </Card>
@@ -1349,34 +1352,6 @@ function AnalysisPage({
           </button>
         </div>
       )}
-      <div className="drill-toolbar">
-        <div className="drill-breadcrumb" aria-label="Breadcrumb drill down">
-          <button className={levelIndex === 0 ? "active" : ""} onClick={reset}>
-            Overview
-          </button>
-          {trail.map((item, index) => (
-            <span key={`${item}-${index}`}>
-              <Icon name="arrow" size={12} />
-              <button onClick={() => goToLevel(index + 1)}>{item}</button>
-            </span>
-          ))}
-          <Icon name="arrow" size={12} />
-          <b>{level}</b>
-        </div>
-        <div className="drill-actions">
-          <span className="badge info">Level: {level}</span>
-          <button
-            className="outline-btn"
-            disabled={levelIndex === 0}
-            onClick={() => goToLevel(levelIndex - 1)}
-          >
-            Kembali satu level
-          </button>
-          <button className="outline-btn" disabled={levelIndex === 0} onClick={reset}>
-            Reset overview
-          </button>
-        </div>
-      </div>
       <div className="kpi-grid four">
         {type === "production" && (
           <>
@@ -1510,6 +1485,34 @@ function AnalysisPage({
             />
           </>
         )}
+      </div>
+      <div className="drill-toolbar">
+        <div className="drill-breadcrumb" aria-label="Breadcrumb drill down">
+          <button className={levelIndex === 0 ? "active" : ""} onClick={reset}>
+            Overview
+          </button>
+          {trail.map((item, index) => (
+            <span key={`${item}-${index}`}>
+              <Icon name="arrow" size={12} />
+              <button onClick={() => goToLevel(index + 1)}>{item}</button>
+            </span>
+          ))}
+          <Icon name="arrow" size={12} />
+          <b>{level}</b>
+        </div>
+        <div className="drill-actions">
+          <span className="badge info">Level: {level}</span>
+          <button
+            className="outline-btn"
+            disabled={levelIndex === 0}
+            onClick={() => goToLevel(levelIndex - 1)}
+          >
+            Kembali satu level
+          </button>
+          <button className="outline-btn" disabled={levelIndex === 0} onClick={reset}>
+            Reset overview
+          </button>
+        </div>
       </div>
       <div className="content-grid wide-left">
         <Card>
@@ -3715,9 +3718,34 @@ function AdminDashboard({ navigate }: { navigate: (page: Page) => void }) {
 }
 
 export default function App() {
-  const [experience, setExperience] = useState<Experience>("landing");
-  const [role, setRole] = useState<Role>("executive");
-  const [page, setPage] = useState<Page>("dashboard");
+  const savedSession = (() => {
+    try {
+      const raw = localStorage.getItem("mi_session");
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  })();
+  const [experience, setExperience] = useState<Experience>(
+    savedSession?.experience === "app" ? "app" : "landing",
+  );
+  const [role, setRole] = useState<Role>(
+    ["executive", "analyst", "admin"].includes(savedSession?.role)
+      ? savedSession.role
+      : "executive",
+  );
+  const [page, setPage] = useState<Page>(savedSession?.page || "dashboard");
+  useEffect(() => {
+    try {
+      if (experience === "app") {
+        localStorage.setItem("mi_session", JSON.stringify({ experience, role, page }));
+      } else if (experience === "landing") {
+        localStorage.removeItem("mi_session");
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [experience, role, page]);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [plant, setPlant] = useState("Semua Plant");
