@@ -910,6 +910,32 @@ main > footer {
 /* ==========================================================================
    SVG CHARTS & DONUT
    ========================================================================== */
+.plant-pill-strip {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.plant-pill-strip > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 12px;
+}
+.plant-pill-strip span {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+.plant-pill-strip b {
+  font-family: "JetBrains Mono", monospace;
+  color: var(--accent);
+}
 .svg-chart-container {
   position: relative;
   width: 100%;
@@ -2257,8 +2283,9 @@ td small {
 .hero-copy {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: center;
   gap: 28px;
+  padding: 16px 0;
   min-width: 0;
 }
 
@@ -2575,7 +2602,33 @@ td small {
   white-space: nowrap;
 }
 
-.hero-preview .svg-chart-container {
+.hero-preview .plant-pill-strip {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.plant-pill-strip > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 12px;
+}
+.plant-pill-strip span {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+.plant-pill-strip b {
+  font-family: "JetBrains Mono", monospace;
+  color: var(--accent);
+}
+.svg-chart-container {
   height: 158px;
 }
 
@@ -2760,7 +2813,12 @@ td small {
   margin-bottom: 8px;
 }
 
-.cap-lead-card > p,
+.cap-lead-card > p {
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: var(--lp-secondary);
+  margin-bottom: 18px;
+}
 .cap-module-card > p {
   font-size: 13.5px;
   line-height: 1.62;
