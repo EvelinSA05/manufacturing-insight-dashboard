@@ -755,25 +755,31 @@ function formatDateRangeLabel(
   dateRange: string,
   customStart: string,
   customEnd: string,
+  minDate = "2024-01-01",
+  maxDate = "2024-12-30",
 ): string {
-  if (dateRange === "all") return "01 Jan – 31 Des 2024";
+  const formatSpan = (start: string, end: string) => {
+    if (start === end) return formatIsoShort(start);
+    const sameYear = start.slice(0, 4) === end.slice(0, 4);
+    const sDay = start.slice(8, 10);
+    const sMon = SHORT_MONTH_NAMES[Number(start.slice(5, 7)) - 1] || "";
+    const eDay = end.slice(8, 10);
+    const eMon = SHORT_MONTH_NAMES[Number(end.slice(5, 7)) - 1] || "";
+    const eYr = end.slice(0, 4);
+    return sameYear
+      ? `${sDay} ${sMon} – ${eDay} ${eMon} ${eYr}`
+      : `${formatIsoShort(start)} – ${formatIsoShort(end)}`;
+  };
+  if (dateRange === "all") return formatSpan(minDate, maxDate);
   if (/^\d{4}-\d{2}$/.test(dateRange)) {
     const y = dateRange.slice(0, 4);
     const m = Number(dateRange.slice(5, 7));
     return `${FULL_MONTH_NAMES[m - 1] || dateRange} ${y}`;
   }
   if (dateRange === "custom" && customStart && customEnd) {
-    const sameYear = customStart.slice(0, 4) === customEnd.slice(0, 4);
-    const sDay = customStart.slice(8, 10);
-    const sMon = SHORT_MONTH_NAMES[Number(customStart.slice(5, 7)) - 1] || "";
-    const eDay = customEnd.slice(8, 10);
-    const eMon = SHORT_MONTH_NAMES[Number(customEnd.slice(5, 7)) - 1] || "";
-    const eYr = customEnd.slice(0, 4);
-    return sameYear
-      ? `${sDay} ${sMon} – ${eDay} ${eMon} ${eYr}`
-      : `${formatIsoShort(customStart)} – ${formatIsoShort(customEnd)}`;
+    return formatSpan(customStart, customEnd);
   }
-  return "01 Jan – 31 Des 2024";
+  return formatSpan(minDate, maxDate);
 }
 
 function computeDatasetDateBounds(sourceRows: Row[]): {
@@ -825,23 +831,47 @@ function matchesDateRange(
 function CustomDatePopover({
   minDate,
   maxDate,
+  activeRange,
   startDate,
   endDate,
-  onApply,
+  onApplyRange,
   onReset,
   onClose,
 }: {
   minDate: string;
   maxDate: string;
+  activeRange: string;
   startDate: string;
   endDate: string;
-  onApply: (start: string, end: string) => void;
+  onApplyRange: (nextRange: string, start: string, end: string) => void;
   onReset: () => void;
   onClose: () => void;
 }) {
-  const [draftStart, setDraftStart] = useState(startDate || minDate);
-  const [draftEnd, setDraftEnd] = useState(endDate || maxDate);
-  const [viewMonth, setViewMonth] = useState(() => (startDate || minDate).slice(0, 7));
+  const [draftRange, setDraftRange] = useState(activeRange);
+  const [draftStart, setDraftStart] = useState(() => {
+    if (activeRange === "all") return minDate;
+    if (/^\d{4}-\d{2}$/.test(activeRange)) {
+      const mStart = `${activeRange}-01`;
+      return mStart < minDate ? minDate : mStart;
+    }
+    return startDate || minDate;
+  });
+  const [draftEnd, setDraftEnd] = useState(() => {
+    if (activeRange === "all") return maxDate;
+    if (/^\d{4}-\d{2}$/.test(activeRange)) {
+      const y = Number(activeRange.slice(0, 4));
+      const m = Number(activeRange.slice(5, 7));
+      const lastDay = String(new Date(y, m, 0).getDate()).padStart(2, "0");
+      const mEnd = `${activeRange}-${lastDay}`;
+      return mEnd > maxDate ? maxDate : mEnd;
+    }
+    return endDate || maxDate;
+  });
+  const [viewMonth, setViewMonth] = useState(() => {
+    if (/^\d{4}-\d{2}$/.test(activeRange)) return activeRange;
+    if (activeRange === "custom" && startDate) return startDate.slice(0, 7);
+    return minDate.slice(0, 7);
+  });
   const [pickingEnd, setPickingEnd] = useState(false);
 
   const viewYear = Number(viewMonth.slice(0, 4));
@@ -871,8 +901,30 @@ function CustomDatePopover({
     }
   };
 
+  const selectFullYear = () => {
+    setDraftRange("all");
+    setDraftStart(minDate);
+    setDraftEnd(maxDate);
+    setViewMonth(minDate.slice(0, 7));
+    setPickingEnd(false);
+  };
+
+  const selectMonthPreset = (monthKey: string) => {
+    const y = Number(monthKey.slice(0, 4));
+    const m = Number(monthKey.slice(5, 7));
+    const lastDay = String(new Date(y, m, 0).getDate()).padStart(2, "0");
+    const mStart = `${monthKey}-01` < minDate ? minDate : `${monthKey}-01`;
+    const mEnd = `${monthKey}-${lastDay}` > maxDate ? maxDate : `${monthKey}-${lastDay}`;
+    setDraftRange(monthKey);
+    setDraftStart(mStart);
+    setDraftEnd(mEnd);
+    setViewMonth(monthKey);
+    setPickingEnd(false);
+  };
+
   const handleDayClick = (iso: string) => {
     if (iso < minDate || iso > maxDate) return;
+    setDraftRange("custom");
     if (!pickingEnd || iso < draftStart) {
       setDraftStart(iso);
       setDraftEnd(iso);
@@ -884,6 +936,7 @@ function CustomDatePopover({
   };
 
   const handleStartInput = (val: string) => {
+    setDraftRange("custom");
     setDraftStart(val);
     if (val && val >= minDate && val <= maxDate) {
       setViewMonth(val.slice(0, 7));
@@ -891,6 +944,7 @@ function CustomDatePopover({
   };
 
   const handleEndInput = (val: string) => {
+    setDraftRange("custom");
     setDraftEnd(val);
     if (val && val >= minDate && val <= maxDate) {
       setViewMonth(val.slice(0, 7));
@@ -901,12 +955,12 @@ function CustomDatePopover({
     <div
       className="date-popover"
       role="dialog"
-      aria-label="Pilih rentang tanggal kustom"
+      aria-label="Pilih rentang tanggal"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="date-popover-head">
         <div>
-          <b>Rentang tanggal kustom</b>
+          <b>Pilih rentang tanggal</b>
           <span>
             Dataset: {formatIsoShort(minDate)} – {formatIsoShort(maxDate)}
           </span>
@@ -919,6 +973,36 @@ function CustomDatePopover({
         >
           <Icon name="close" size={14} />
         </button>
+      </div>
+
+      <div className="date-presets-block">
+        <button
+          type="button"
+          className={`date-preset-full ${draftRange === "all" ? "active" : ""}`}
+          onClick={selectFullYear}
+        >
+          <span>Tahun Penuh 2024</span>
+          <small className="mono">
+            {formatIsoShort(minDate).slice(0, 6)} – {formatIsoShort(maxDate)}
+          </small>
+        </button>
+        <div className="date-month-pills" role="group" aria-label="Pilih periode bulanan">
+          {SHORT_MONTH_NAMES.map((shortName, idx) => {
+            const monthKey = `${minDate.slice(0, 4)}-${String(idx + 1).padStart(2, "0")}`;
+            const outOfBounds = monthKey < minMonth || monthKey > maxMonth;
+            return (
+              <button
+                key={monthKey}
+                type="button"
+                disabled={outOfBounds}
+                className={`date-month-pill ${draftRange === monthKey ? "active" : ""}`}
+                onClick={() => selectMonthPreset(monthKey)}
+              >
+                {shortName}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="date-inputs-row">
@@ -1023,7 +1107,7 @@ function CustomDatePopover({
             type="button"
             className="primary-btn compact-btn"
             disabled={Boolean(validationError)}
-            onClick={() => onApply(draftStart, draftEnd)}
+            onClick={() => onApplyRange(draftRange, draftStart, draftEnd)}
           >
             Terapkan
           </button>
@@ -4526,8 +4610,15 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const dateRangeLabel = useMemo(
-    () => formatDateRangeLabel(dateRange, customStart, customEnd),
-    [dateRange, customStart, customEnd],
+    () =>
+      formatDateRangeLabel(
+        dateRange,
+        customStart,
+        customEnd,
+        datasetBounds.minDate,
+        datasetBounds.maxDate,
+      ),
+    [dateRange, customStart, customEnd, datasetBounds.minDate, datasetBounds.maxDate],
   );
   const hasActiveFilter =
     dateRange !== "all" ||
@@ -4747,65 +4838,33 @@ export default function App() {
             <div className="filter-bar">
               <div className="period-control" ref={periodWrapRef}>
                 <label htmlFor="global-date-range">Rentang tanggal</label>
-                <div className="period-select-wrap">
-                  <span className="period-cal-icon" aria-hidden="true">
+                <button
+                  id="global-date-range"
+                  type="button"
+                  className={`period-trigger-btn ${calendarOpen ? "is-open" : ""}`}
+                  aria-expanded={calendarOpen}
+                  aria-haspopup="dialog"
+                  onClick={() => setCalendarOpen((v) => !v)}
+                >
+                  <span className="period-trigger-icon" aria-hidden="true">
                     <Icon name="calendar" size={14} />
                   </span>
-                  <select
-                    id="global-date-range"
-                    value={dateRange}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val === "custom") {
-                        setDateRange("custom");
-                        setCalendarOpen(true);
-                      } else {
-                        setDateRange(val);
-                        setCalendarOpen(false);
-                      }
-                    }}
-                  >
-                    <option value="all">01 Jan – 31 Des 2024</option>
-                    <optgroup label="Periode Bulanan">
-                      {FULL_MONTH_NAMES.map((monthName, idx) => {
-                        const val = `2024-${String(idx + 1).padStart(2, "0")}`;
-                        return (
-                          <option key={val} value={val}>
-                            {monthName} 2024
-                          </option>
-                        );
-                      })}
-                    </optgroup>
-                    <optgroup label="Rentang Kustom">
-                      <option value="custom">
-                        {dateRange === "custom"
-                          ? formatDateRangeLabel("custom", customStart, customEnd)
-                          : "Pilih rentang tanggal..."}
-                      </option>
-                    </optgroup>
-                  </select>
-                  {dateRange === "custom" && (
-                    <button
-                      type="button"
-                      className="period-edit-btn"
-                      onClick={() => setCalendarOpen((v) => !v)}
-                      title="Ubah rentang tanggal kustom"
-                      aria-label="Ubah rentang tanggal kustom"
-                    >
-                      <Icon name="calendar" size={14} />
-                    </button>
-                  )}
-                </div>
+                  <span className="period-trigger-text">{dateRangeLabel}</span>
+                  <span className="period-trigger-chevron" aria-hidden="true">
+                    <Icon name="arrow" size={13} />
+                  </span>
+                </button>
                 {calendarOpen && (
                   <CustomDatePopover
                     minDate={datasetBounds.minDate}
                     maxDate={datasetBounds.maxDate}
+                    activeRange={dateRange}
                     startDate={customStart}
                     endDate={customEnd}
-                    onApply={(start, end) => {
+                    onApplyRange={(nextRange, start, end) => {
+                      setDateRange(nextRange);
                       setCustomStart(start);
                       setCustomEnd(end);
-                      setDateRange("custom");
                       setCalendarOpen(false);
                     }}
                     onReset={() => {
