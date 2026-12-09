@@ -1414,7 +1414,7 @@ function useDrillDown(data: Row[]) {
   const selectedDate = trail[2] ?? null;
   const selectedShift = trail[3] ?? null;
 
-  const scopedData = useMemo(() => {
+  const dateScopedData = useMemo(() => {
     let cur = data;
     if (selectedYear) {
       cur = cur.filter((r) => (r.date ? r.date.startsWith(selectedYear) : selectedYear === "2024"));
@@ -1430,11 +1430,15 @@ function useDrillDown(data: Row[]) {
       const dayNum = selectedDate.split(" ")[0];
       cur = cur.filter((r) => r.date?.slice(8, 10) === dayNum);
     }
-    if (selectedShift) {
-      cur = cur.filter((r) => r.shift === selectedShift);
-    }
     return cur;
-  }, [data, selectedYear, selectedMonth, selectedDate, selectedShift]);
+  }, [data, selectedYear, selectedMonth, selectedDate]);
+
+  const scopedData = useMemo(() => {
+    if (selectedShift) {
+      return dateScopedData.filter((r) => r.shift === selectedShift);
+    }
+    return dateScopedData;
+  }, [dateScopedData, selectedShift]);
 
   const kpiData = useMemo(() => {
     if (level === "Transaksi" && selectedTxId) {
@@ -1500,19 +1504,11 @@ function useDrillDown(data: Row[]) {
           oee: sum(list, "oee") / (list.length || 1),
         }));
     }
-    if (level === "Shift") {
-      return aggregate(scopedData, "shift").sort((a, b) => a.name.localeCompare(b.name));
+    if (level === "Shift" || level === "Transaksi") {
+      return aggregate(dateScopedData, "shift").sort((a, b) => a.name.localeCompare(b.name));
     }
-    return scopedData.slice(0, 20).map((r) => ({
-      name: r.id,
-      actual: r.actual,
-      planned: r.planned,
-      defect: r.defect,
-      good: r.good,
-      cost: r.cost,
-      oee: r.oee,
-    }));
-  }, [level, scopedData, selectedMonth]);
+    return aggregate(dateScopedData, "shift").sort((a, b) => a.name.localeCompare(b.name));
+  }, [level, scopedData, dateScopedData, selectedMonth]);
 
   const drill = (name: string) => {
     if (levelIndex < DRILL_HIERARCHY.length - 1) {
@@ -1520,7 +1516,7 @@ function useDrillDown(data: Row[]) {
       setTrail((current) => [...current, name]);
       setLevelIndex((current) => current + 1);
     } else {
-      setSelectedTxId((prev) => (prev === name ? null : name));
+      setTrail((current) => [...current.slice(0, 3), name]);
     }
   };
 
@@ -1674,11 +1670,11 @@ function AnalysisPage({
           <div className="card-head">
             <div>
               <h3>
-                {title} · {level}
+                {title} · {level === "Transaksi" ? "Shift" : level}
               </h3>
               <p>
-                {level === "Transaksi"
-                  ? "Klik bar transaksi untuk fokus KPI, atau klik mesin di tabel"
+                {level === "Shift" || level === "Transaksi"
+                  ? "Klik shift untuk membuka panel transaksi sebelah kanan"
                   : `Klik bar untuk drill down ke ${hierarchy[levelIndex + 1]}`}
               </p>
             </div>
@@ -1776,6 +1772,59 @@ function AnalysisPage({
         </div>
         <DataTable data={kpiData} onMachine={onMachine} />
       </Card>
+      {level === "Transaksi" && (
+        <div className="detail-overlay" onClick={back}>
+          <div className="detail-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="detail-breadcrumb">
+              <button onClick={back}>← Kembali ke grafik Shift</button>
+              <Icon name="arrow" size={12} />
+              <b>Transaksi · {periodLabel}</b>
+            </div>
+            <div className="detail-head">
+              <div>
+                <span className="eyebrow">DRILL THROUGH · TRANSAKSI SHIFT</span>
+                <h2>{trail[3] || "Transaksi"}</h2>
+                <p>
+                  {periodLabel} · {fmt(kpiData.length)} transaksi · Filter dashboard dipertahankan
+                </p>
+              </div>
+              <button className="outline-btn" onClick={back}>
+                ← Kembali
+              </button>
+            </div>
+            <div className="detail-stats">
+              <div>
+                <span>Produksi aktual</span>
+                <b>{fmt(sum(kpiData, "actual"))}</b>
+              </div>
+              <div>
+                <span>Rata-rata OEE</span>
+                <b>{kpiData.length > 0 ? pct(sum(kpiData, "oee") / kpiData.length) : "—"}</b>
+              </div>
+              <div>
+                <span>Total defect</span>
+                <b>{fmt(sum(kpiData, "defect"))}</b>
+              </div>
+              <div>
+                <span>Total biaya</span>
+                <b>{usd(sum(kpiData, "cost"))}</b>
+              </div>
+            </div>
+            <Card>
+              <div className="card-head">
+                <div>
+                  <h3>Daftar transaksi ({fmt(kpiData.length)})</h3>
+                  <p>Konteks: {periodLabel}</p>
+                </div>
+              </div>
+              <DataTable data={kpiData} onMachine={onMachine} />
+            </Card>
+            <button className="primary-btn full" onClick={back}>
+              Kembali ke grafik Shift
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 }
