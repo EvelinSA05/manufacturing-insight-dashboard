@@ -792,12 +792,12 @@ function BarChart({
     ...data.map((d) => Math.max(d[primary] || 0, secondary ? d[secondary] || 0 : 0)),
     1,
   );
-  const w = compact ? 360 : 560;
-  const h = compact ? 220 : 195;
-  const padL = compact ? 58 : 66;
+  const w = compact ? 380 : 720;
+  const h = compact ? 210 : 250;
+  const padL = compact ? 58 : 70;
   const padR = 14;
-  const padT = 14;
-  const padB = 28;
+  const padT = 16;
+  const padB = 30;
   const plotW = w - padL - padR;
   const plotH = h - padT - padB;
   const count = Math.max(data.length, 1);
@@ -806,7 +806,7 @@ function BarChart({
 
   return (
     <div className="svg-chart-container" aria-label={title}>
-      <svg viewBox={`0 0 ${w} ${h}`} width="100%" height="100%" preserveAspectRatio="xMidYMid meet">
+      <svg viewBox={`0 0 ${w} ${h}`} style={{ width: "100%", height: "auto", display: "block" }}>
         {ticks.map((t) => {
           const y = padT + plotH * (1 - t);
           return (
@@ -839,7 +839,10 @@ function BarChart({
           const sVal = secondary ? d[secondary] || 0 : 0;
           const pH = Math.max(3, (pVal / max) * plotH);
           const sH = secondary ? Math.max(3, (sVal / max) * plotH) : 0;
-          const barW = Math.min(secondary ? 18 : 28, groupW * (secondary ? 0.3 : 0.48));
+          const barW = Math.min(
+            secondary ? 22 : data.length === 1 ? 84 : 36,
+            groupW * (secondary ? 0.3 : 0.45),
+          );
           const gap = secondary ? 4 : 0;
           const isHover = hoverIdx === i;
           return (
