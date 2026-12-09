@@ -1217,6 +1217,14 @@ function exportReportPdf(
   window.setTimeout(() => win.print(), 250);
 }
 
+function useAutoDismiss(active: unknown, clear: () => void, ms = 3500) {
+  useEffect(() => {
+    if (!active) return;
+    const t = window.setTimeout(clear, ms);
+    return () => window.clearTimeout(t);
+  }, [active, ms]);
+}
+
 function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return <section className={`card ${className}`}>{children}</section>;
 }
@@ -2158,6 +2166,7 @@ function AnalysisPage({
   defaultPeriodLabel: string;
 }) {
   const [message, setMessage] = useState("");
+  useAutoDismiss(message, () => setMessage(""));
   const {
     hierarchy,
     levelIndex,
@@ -2741,6 +2750,7 @@ function ETL({ onReload }: { onReload?: () => void }) {
         status: "Berhasil",
       },
     ]);
+  useAutoDismiss(done, () => setDone(false));
 
   useEffect(() => {
     fetch("/api/etl/runs")
@@ -4232,6 +4242,7 @@ function Login({
 
 function Reports({ data, periodLabel }: { data: Row[]; periodLabel: string }) {
   const [notice, setNotice] = useState("");
+  useAutoDismiss(notice, () => setNotice(""));
   const actual = sum(data, "actual");
   const planned = sum(data, "planned");
   const defect = sum(data, "defect");
@@ -4364,6 +4375,7 @@ function UserManagement() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<UserRow | null>(null);
   const [toastMsg, setToastMsg] = useState("");
+  useAutoDismiss(toastMsg, () => setToastMsg(""));
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("Executive");
@@ -4569,6 +4581,7 @@ function UserManagement() {
 
 function AdminModule({ page }: { page: Page }) {
   const [notice, setNotice] = useState("");
+  useAutoDismiss(notice, () => setNotice(""));
   const [activeItem, setActiveItem] = useState<string | null>(null);
   const [healthInfo, setHealthInfo] = useState<{ records: number; etl_runs: number; ok: boolean }>({
     records: 10000,
@@ -5001,6 +5014,41 @@ export default function App() {
   const [dataSource, setDataSource] = useState<"laravel" | "json" | "sample">("sample");
   const [notice, setNotice] = useState("");
   const [notifications, setNotifications] = useState(false);
+  const [logoutConfirm, setLogoutConfirm] = useState(false);
+  const [notifItems, setNotifItems] = useState<
+    { id: string; title: string; body: string; time: string; target?: Page; read: boolean }[]
+  >([
+    {
+      id: "n1",
+      title: "Dataset 2024 Tervalidasi",
+      body: "10.000 record produksi siap dianalisis pada dashboard.",
+      time: "Baru saja",
+      target: "dashboard",
+      read: false,
+    },
+    {
+      id: "n2",
+      title: "Pipeline ETL Siap",
+      body: "Sumber CSV dan database Laravel tersinkronisasi.",
+      time: "Hari ini",
+      target: "etl",
+      read: false,
+    },
+    {
+      id: "n3",
+      title: "Laporan Eksekutif Tersedia",
+      body: "Ekspor PDF & CSV kini aktif untuk seluruh periode.",
+      time: "Hari ini",
+      target: "reports",
+      read: false,
+    },
+  ]);
+  const unreadCount = notifItems.filter((n) => !n.read).length;
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(""), 3500);
+    return () => window.clearTimeout(t);
+  }, [notice]);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
   const datasetBounds = useMemo(() => computeDatasetDateBounds(allRows), [allRows]);
@@ -5230,7 +5278,11 @@ export default function App() {
               <b>{userName}</b>
               <small>{roleLabel}</small>
             </p>
-            <button className="sidebar-logout" onClick={logout} title="Keluar">
+            <button
+              className="sidebar-logout"
+              onClick={() => setLogoutConfirm(true)}
+              title="Keluar"
+            >
               <Icon name="logout" size={15} />
             </button>
           </div>
@@ -5264,16 +5316,49 @@ export default function App() {
               aria-label="Notifikasi"
             >
               <Icon name="bell" />
-              <i />
+              {unreadCount > 0 && <span className="bell-count">{unreadCount}</span>}
             </button>
-            <button className="avatar" onClick={logout} title="Keluar dari aplikasi">
+            <button
+              className="avatar"
+              onClick={() => setLogoutConfirm(true)}
+              title="Keluar dari aplikasi"
+            >
               {initials}
             </button>
             {notifications && (
               <div className="notification-popover">
-                <b>Notifikasi</b>
-                <p>Dataset sampel tervalidasi dan siap dianalisis.</p>
-                <button onClick={() => setNotifications(false)}>Tandai sudah dibaca</button>
+                <div className="notif-head">
+                  <b>Notifikasi</b>
+                  <span className="badge info">{unreadCount} belum dibaca</span>
+                </div>
+                <div className="notif-list">
+                  {notifItems.map((n) => (
+                    <button
+                      key={n.id}
+                      className={`notif-item ${n.read ? "" : "unread"}`}
+                      onClick={() => {
+                        setNotifItems((prev) =>
+                          prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)),
+                        );
+                        setNotifications(false);
+                        if (n.target) navigate(n.target);
+                      }}
+                    >
+                      <b>{n.title}</b>
+                      <p>{n.body}</p>
+                      <small>{n.time}</small>
+                    </button>
+                  ))}
+                </div>
+                <button
+                  className="notif-mark-btn"
+                  onClick={() => {
+                    setNotifItems((prev) => prev.map((x) => ({ ...x, read: true })));
+                    setNotifications(false);
+                  }}
+                >
+                  Tandai semua dibaca
+                </button>
               </div>
             )}
           </div>
@@ -5488,6 +5573,34 @@ export default function App() {
           contextData={data}
           onBack={() => setMachineDetail(null)}
         />
+      )}
+      {logoutConfirm && (
+        <div className="modal-backdrop" onClick={() => setLogoutConfirm(false)}>
+          <div className="confirm-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-icon">
+              <Icon name="logout" />
+            </div>
+            <h3>Keluar dari Manufacturing Insight?</h3>
+            <p>
+              Anda sedang masuk sebagai <b>{userName}</b> ({roleLabel}). Anda perlu login kembali
+              untuk mengakses dashboard.
+            </p>
+            <div className="modal-actions">
+              <button className="outline-btn" onClick={() => setLogoutConfirm(false)}>
+                Batal
+              </button>
+              <button
+                className="primary-btn"
+                onClick={() => {
+                  setLogoutConfirm(false);
+                  logout();
+                }}
+              >
+                Ya, Keluar
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {cmdOpen && (
         <div className="modal-backdrop" onClick={() => setCmdOpen(false)}>
