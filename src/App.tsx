@@ -1163,6 +1163,14 @@ function Dashboard({ data, navigate }: { data: Row[]; navigate: (p: Page) => voi
             compact
             onSelect={() => navigate("production")}
           />
+          <div className="plant-pill-strip">
+            {plants.map((p) => (
+              <div key={p.name}>
+                <span>{p.name.replace("Plant ", "")}</span>
+                <b>{pct((p.actual / Math.max(p.planned, 1)) * 100)}</b>
+              </div>
+            ))}
+          </div>
         </Card>
         <Card>
           <div className="card-head">
@@ -1530,7 +1538,7 @@ function AnalysisPage({
             <div className="chart-context">
               {levelIndex > 0 && (
                 <button className="chart-back-btn" onClick={() => goToLevel(levelIndex - 1)}>
-                  ← Kembali
+                  Kembali
                 </button>
               )}
               <span>{trail.length ? trail.join(" / ") : "Seluruh periode 2024"}</span>
@@ -3120,17 +3128,47 @@ function Login({
     setPassword("demo1234");
     setStatus("idle");
   };
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!email.trim() || password.length < 4) {
       setStatus("error");
       return;
     }
     setStatus("loading");
-    window.setTimeout(() => {
-      setStatus("success");
-      window.setTimeout(() => onSuccess(role), 400);
-    }, 500);
+    try {
+      const res = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const nextRole: Role = json?.user?.role || role;
+        setRole(nextRole);
+        setStatus("success");
+        window.setTimeout(() => onSuccess(nextRole), 350);
+        return;
+      }
+      if (res.status === 401) {
+        setStatus("error");
+        return;
+      }
+    } catch {
+      // Fallback when Laravel API server is offline
+    }
+    const validOffline =
+      password === "demo1234" &&
+      [
+        "aditya.rahman@plant-ops.id",
+        "nadia.putri@plant-ops.id",
+        "admin@plant-ops.id",
+      ].includes(email.trim().toLowerCase());
+    if (!validOffline) {
+      setStatus("error");
+      return;
+    }
+    setStatus("success");
+    window.setTimeout(() => onSuccess(role), 350);
   };
   return (
     <div className="login-shell">
@@ -3214,7 +3252,7 @@ function Login({
             <div className="form-alert error">
               <Icon name="info" />
               <span>
-                <b>Login belum berhasil</b>Lengkapi username dan password minimal 4 karakter.
+                <b>Login gagal</b>Email atau password tidak sesuai dengan akun terdaftar.
               </span>
             </div>
           )}
@@ -3309,7 +3347,7 @@ function Login({
             {status === "idle" && <Icon name="arrow" />}
           </button>
           <p className="demo-hint">
-            Untuk prototipe, gunakan username apa pun dan password minimal 4 karakter.
+            Autentikasi terhubung ke Laravel API (`users` table). Password demo: <code>demo1234</code>.
           </p>
         </form>
       </main>
