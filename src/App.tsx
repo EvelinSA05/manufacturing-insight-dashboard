@@ -689,6 +689,12 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
         <path d="M10 17l5-5-5-5M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
       </>
     ),
+    calendar: (
+      <>
+        <rect x="3" y="4" width="18" height="17" rx="2" />
+        <path d="M16 2v4M8 2v4M3 10h18" />
+      </>
+    ),
   };
   return (
     <svg
@@ -704,6 +710,326 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     >
       {paths[name] ?? paths.info}
     </svg>
+  );
+}
+
+const FULL_MONTH_NAMES = [
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
+] as const;
+
+const SHORT_MONTH_NAMES = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "Mei",
+  "Jun",
+  "Jul",
+  "Agu",
+  "Sep",
+  "Okt",
+  "Nov",
+  "Des",
+] as const;
+
+function formatIsoShort(iso: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const y = iso.slice(0, 4);
+  const m = Number(iso.slice(5, 7));
+  const d = iso.slice(8, 10);
+  return `${d} ${SHORT_MONTH_NAMES[m - 1] || ""} ${y}`.trim();
+}
+
+function formatDateRangeLabel(
+  dateRange: string,
+  customStart: string,
+  customEnd: string,
+): string {
+  if (dateRange === "all") return "01 Jan – 31 Des 2024";
+  if (/^\d{4}-\d{2}$/.test(dateRange)) {
+    const y = dateRange.slice(0, 4);
+    const m = Number(dateRange.slice(5, 7));
+    return `${FULL_MONTH_NAMES[m - 1] || dateRange} ${y}`;
+  }
+  if (dateRange === "custom" && customStart && customEnd) {
+    const sameYear = customStart.slice(0, 4) === customEnd.slice(0, 4);
+    const sDay = customStart.slice(8, 10);
+    const sMon = SHORT_MONTH_NAMES[Number(customStart.slice(5, 7)) - 1] || "";
+    const eDay = customEnd.slice(8, 10);
+    const eMon = SHORT_MONTH_NAMES[Number(customEnd.slice(5, 7)) - 1] || "";
+    const eYr = customEnd.slice(0, 4);
+    return sameYear
+      ? `${sDay} ${sMon} – ${eDay} ${eMon} ${eYr}`
+      : `${formatIsoShort(customStart)} – ${formatIsoShort(customEnd)}`;
+  }
+  return "01 Jan – 31 Des 2024";
+}
+
+function computeDatasetDateBounds(sourceRows: Row[]): {
+  minDate: string;
+  maxDate: string;
+  months: string[];
+} {
+  let minDate = "";
+  let maxDate = "";
+  const monthSet = new Set<string>();
+  for (const r of sourceRows) {
+    if (!r.date || !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) continue;
+    if (!minDate || r.date < minDate) minDate = r.date;
+    if (!maxDate || r.date > maxDate) maxDate = r.date;
+    monthSet.add(r.date.slice(0, 7));
+  }
+  if (!minDate || !maxDate) {
+    return {
+      minDate: "2024-01-01",
+      maxDate: "2024-12-30",
+      months: FULL_MONTH_NAMES.map((_, i) => `2024-${String(i + 1).padStart(2, "0")}`),
+    };
+  }
+  return {
+    minDate,
+    maxDate,
+    months: [...monthSet].sort(),
+  };
+}
+
+function matchesDateRange(
+  rowDate: string | undefined,
+  dateRange: string,
+  customStart: string,
+  customEnd: string,
+): boolean {
+  if (dateRange === "all") return true;
+  if (!rowDate || !/^\d{4}-\d{2}-\d{2}$/.test(rowDate)) return false;
+  if (/^\d{4}-\d{2}$/.test(dateRange)) {
+    return rowDate.startsWith(dateRange);
+  }
+  if (dateRange === "custom") {
+    if (!customStart || !customEnd || customStart > customEnd) return false;
+    return rowDate >= customStart && rowDate <= customEnd;
+  }
+  return true;
+}
+
+function CustomDatePopover({
+  minDate,
+  maxDate,
+  startDate,
+  endDate,
+  onApply,
+  onReset,
+  onClose,
+}: {
+  minDate: string;
+  maxDate: string;
+  startDate: string;
+  endDate: string;
+  onApply: (start: string, end: string) => void;
+  onReset: () => void;
+  onClose: () => void;
+}) {
+  const [draftStart, setDraftStart] = useState(startDate || minDate);
+  const [draftEnd, setDraftEnd] = useState(endDate || maxDate);
+  const [viewMonth, setViewMonth] = useState(() => (startDate || minDate).slice(0, 7));
+  const [pickingEnd, setPickingEnd] = useState(false);
+
+  const viewYear = Number(viewMonth.slice(0, 4));
+  const viewMonthNum = Number(viewMonth.slice(5, 7));
+  const daysInMonth = new Date(viewYear, viewMonthNum, 0).getDate();
+  const firstWeekday = (new Date(viewYear, viewMonthNum - 1, 1).getDay() + 6) % 7;
+
+  const minMonth = minDate.slice(0, 7);
+  const maxMonth = maxDate.slice(0, 7);
+
+  const validationError = useMemo(() => {
+    if (!draftStart || !draftEnd) return "Pilih tanggal mulai dan tanggal akhir.";
+    if (draftStart < minDate || draftStart > maxDate || draftEnd < minDate || draftEnd > maxDate) {
+      return `Rentang harus berada dalam periode dataset (${formatIsoShort(minDate)} – ${formatIsoShort(maxDate)}).`;
+    }
+    if (draftStart > draftEnd) {
+      return "Tanggal mulai tidak boleh lebih akhir dari tanggal akhir.";
+    }
+    return "";
+  }, [draftStart, draftEnd, minDate, maxDate]);
+
+  const shiftMonth = (delta: number) => {
+    const dt = new Date(viewYear, viewMonthNum - 1 + delta, 1);
+    const next = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+    if (next >= minMonth && next <= maxMonth) {
+      setViewMonth(next);
+    }
+  };
+
+  const handleDayClick = (iso: string) => {
+    if (iso < minDate || iso > maxDate) return;
+    if (!pickingEnd || iso < draftStart) {
+      setDraftStart(iso);
+      setDraftEnd(iso);
+      setPickingEnd(true);
+    } else {
+      setDraftEnd(iso);
+      setPickingEnd(false);
+    }
+  };
+
+  const handleStartInput = (val: string) => {
+    setDraftStart(val);
+    if (val && val >= minDate && val <= maxDate) {
+      setViewMonth(val.slice(0, 7));
+    }
+  };
+
+  const handleEndInput = (val: string) => {
+    setDraftEnd(val);
+    if (val && val >= minDate && val <= maxDate) {
+      setViewMonth(val.slice(0, 7));
+    }
+  };
+
+  return (
+    <div
+      className="date-popover"
+      role="dialog"
+      aria-label="Pilih rentang tanggal kustom"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="date-popover-head">
+        <div>
+          <b>Rentang tanggal kustom</b>
+          <span>
+            Dataset: {formatIsoShort(minDate)} – {formatIsoShort(maxDate)}
+          </span>
+        </div>
+        <button
+          type="button"
+          className="date-close-btn"
+          onClick={onClose}
+          aria-label="Tutup kalender"
+        >
+          <Icon name="close" size={14} />
+        </button>
+      </div>
+
+      <div className="date-inputs-row">
+        <label className="date-input-field">
+          <span>Tanggal mulai</span>
+          <input
+            type="date"
+            min={minDate}
+            max={maxDate}
+            value={draftStart}
+            onChange={(e) => handleStartInput(e.target.value)}
+          />
+        </label>
+        <label className="date-input-field">
+          <span>Tanggal akhir</span>
+          <input
+            type="date"
+            min={minDate}
+            max={maxDate}
+            value={draftEnd}
+            onChange={(e) => handleEndInput(e.target.value)}
+          />
+        </label>
+      </div>
+
+      <div className="calendar-nav">
+        <button
+          type="button"
+          className="cal-nav-btn"
+          disabled={viewMonth <= minMonth}
+          onClick={() => shiftMonth(-1)}
+          aria-label="Bulan sebelumnya"
+        >
+          <Icon name="arrow" size={14} />
+        </button>
+        <b>
+          {FULL_MONTH_NAMES[viewMonthNum - 1]} {viewYear}
+        </b>
+        <button
+          type="button"
+          className="cal-nav-btn next"
+          disabled={viewMonth >= maxMonth}
+          onClick={() => shiftMonth(1)}
+          aria-label="Bulan berikutnya"
+        >
+          <Icon name="arrow" size={14} />
+        </button>
+      </div>
+
+      <div className="calendar-weekdays">
+        {["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"].map((d) => (
+          <span key={d}>{d}</span>
+        ))}
+      </div>
+
+      <div className="calendar-grid">
+        {Array.from({ length: firstWeekday }).map((_, idx) => (
+          <span key={`empty-${idx}`} className="cal-empty" />
+        ))}
+        {Array.from({ length: daysInMonth }).map((_, idx) => {
+          const day = String(idx + 1).padStart(2, "0");
+          const iso = `${viewMonth}-${day}`;
+          const disabled = iso < minDate || iso > maxDate;
+          const isStart = iso === draftStart;
+          const isEnd = iso === draftEnd;
+          const inRange =
+            !disabled &&
+            draftStart <= draftEnd &&
+            iso > draftStart &&
+            iso < draftEnd;
+          return (
+            <button
+              key={iso}
+              type="button"
+              disabled={disabled}
+              className={[
+                "cal-day",
+                isStart || isEnd ? "is-edge" : "",
+                inRange ? "is-in-range" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              onClick={() => handleDayClick(iso)}
+            >
+              {idx + 1}
+            </button>
+          );
+        })}
+      </div>
+
+      {validationError && <p className="date-validation-error">{validationError}</p>}
+
+      <div className="date-popover-foot">
+        <button type="button" className="text-btn" onClick={onReset}>
+          Reset ke 2024
+        </button>
+        <div className="date-popover-actions">
+          <button type="button" className="outline-btn compact-btn" onClick={onClose}>
+            Batal
+          </button>
+          <button
+            type="button"
+            className="primary-btn compact-btn"
+            disabled={Boolean(validationError)}
+            onClick={() => onApply(draftStart, draftEnd)}
+          >
+            Terapkan
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1043,7 +1369,15 @@ function DataTable({
   );
 }
 
-function Dashboard({ data, navigate }: { data: Row[]; navigate: (p: Page) => void }) {
+function Dashboard({
+  data,
+  navigate,
+  periodLabel,
+}: {
+  data: Row[];
+  navigate: (p: Page) => void;
+  periodLabel: string;
+}) {
   const planned = sum(data, "planned"),
     actual = sum(data, "actual"),
     defect = sum(data, "defect"),
@@ -1051,31 +1385,71 @@ function Dashboard({ data, navigate }: { data: Row[]; navigate: (p: Page) => voi
   const plants = aggregate(data, "plant");
   const products = aggregate(data, "product");
   const machines = aggregate(data, "machine").sort((a, b) => b.downtime - a.downtime);
-  const best = [...plants].sort((a, b) => b.actual / b.planned - a.actual / a.planned)[0];
-  const risk = [...products].sort((a, b) => b.defect / b.actual - a.defect / a.actual)[0];
+  const best = [...plants].sort(
+    (a, b) => b.actual / Math.max(b.planned, 1) - a.actual / Math.max(a.planned, 1),
+  )[0];
+  const risk = [...products].sort(
+    (a, b) => b.defect / Math.max(b.actual, 1) - a.defect / Math.max(a.actual, 1),
+  )[0];
   const material = sum(data, "material"),
     support = sum(data, "labor") + sum(data, "energy");
-  const monthNames = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-  const monthlyTrend = useMemo(() => {
-    const map = new Map<number, { actual: number; planned: number }>();
+  const { trendData, trendSubtitle } = useMemo(() => {
+    const monthMap = new Map<number, { actual: number; planned: number }>();
+    const dayMap = new Map<string, { actual: number; planned: number }>();
     for (const r of data) {
       if (!r.date) continue;
       const m = Number(r.date.slice(5, 7));
-      if (!m || m < 1 || m > 12) continue;
-      const cur = map.get(m) || { actual: 0, planned: 0 };
-      cur.actual += r.actual;
-      cur.planned += r.planned;
-      map.set(m, cur);
+      if (m >= 1 && m <= 12) {
+        const curM = monthMap.get(m) || { actual: 0, planned: 0 };
+        curM.actual += r.actual;
+        curM.planned += r.planned;
+        monthMap.set(m, curM);
+      }
+      const curD = dayMap.get(r.date) || { actual: 0, planned: 0 };
+      curD.actual += r.actual;
+      curD.planned += r.planned;
+      dayMap.set(r.date, curD);
     }
-    if (map.size > 1) {
-      return [...map.entries()]
-        .sort((a, b) => a[0] - b[0])
-        .map(([m, v]) => ({ name: monthNames[m - 1], actual: v.actual, planned: v.planned }));
+    if (monthMap.size > 1) {
+      return {
+        trendData: [...monthMap.entries()]
+          .sort((a, b) => a[0] - b[0])
+          .map(([m, v]) => ({
+            name: SHORT_MONTH_NAMES[m - 1],
+            actual: v.actual,
+            planned: v.planned,
+          })),
+        trendSubtitle: `Planned vs actual per bulan · ${periodLabel}`,
+      };
     }
-    return data
-      .slice(0, 10)
-      .map((r, i) => ({ name: `R${i + 1}`, actual: r.actual, planned: r.planned }));
-  }, [data]);
+    if (dayMap.size > 1) {
+      return {
+        trendData: [...dayMap.entries()]
+          .sort((a, b) => a[0].localeCompare(b[0]))
+          .map(([iso, v]) => ({
+            name: iso.slice(8, 10),
+            actual: v.actual,
+            planned: v.planned,
+          })),
+        trendSubtitle: `Planned vs actual harian · ${periodLabel}`,
+      };
+    }
+    if (dayMap.size === 1) {
+      const shiftRows = aggregate(data, "shift").sort((a, b) => a.name.localeCompare(b.name));
+      return {
+        trendData: shiftRows.map((s) => ({
+          name: s.name,
+          actual: s.actual,
+          planned: s.planned,
+        })),
+        trendSubtitle: `Planned vs actual per shift · ${periodLabel}`,
+      };
+    }
+    return {
+      trendData: plants.map((p) => ({ name: p.name, actual: p.actual, planned: p.planned })),
+      trendSubtitle: `Planned vs actual per plant · ${periodLabel}`,
+    };
+  }, [data, plants, periodLabel]);
   return (
     <>
       <div className="kpi-grid">
@@ -1088,21 +1462,21 @@ function Dashboard({ data, navigate }: { data: Row[]; navigate: (p: Page) => voi
         />
         <Kpi
           label="Production achievement"
-          value={pct((actual / planned) * 100)}
+          value={pct(planned > 0 ? (actual / planned) * 100 : 0)}
           icon="target"
           tone="blue"
           note={`${fmt(planned)} unit terencana`}
         />
         <Kpi
           label="Defect rate"
-          value={pct((defect / actual) * 100)}
+          value={pct(actual > 0 ? (defect / actual) * 100 : 0)}
           icon="shield"
           tone="red"
           note={`${fmt(good)} good production`}
         />
         <Kpi
           label="Rata-rata OEE"
-          value={pct(sum(data, "oee") / data.length)}
+          value={pct(data.length > 0 ? sum(data, "oee") / data.length : 0)}
           icon="machine"
           tone="green"
           note={`${sum(data, "downtime").toLocaleString("id-ID")} jam downtime`}
@@ -1120,7 +1494,7 @@ function Dashboard({ data, navigate }: { data: Row[]; navigate: (p: Page) => voi
           <div className="card-head">
             <div>
               <h3>Tren produksi</h3>
-              <p>Planned vs actual per bulan (dataset 2024)</p>
+              <p>{trendSubtitle}</p>
             </div>
             <div className="chart-legend">
               <span>
@@ -1133,7 +1507,7 @@ function Dashboard({ data, navigate }: { data: Row[]; navigate: (p: Page) => voi
               </span>
             </div>
           </div>
-          <BarChart title="Tren produksi" data={monthlyTrend} secondary="planned" />
+          <BarChart title="Tren produksi" data={trendData} secondary="planned" />
         </Card>
         <Card>
           <div className="card-head">
@@ -1208,22 +1582,40 @@ function Dashboard({ data, navigate }: { data: Row[]; navigate: (p: Page) => voi
           <div className="insight">
             <Icon name="target" />
             <p>
-              <b>{best.name}</b> memiliki achievement tertinggi, yaitu{" "}
-              {pct((best.actual / best.planned) * 100)}.
+              {best ? (
+                <>
+                  <b>{best.name}</b> memiliki achievement tertinggi, yaitu{" "}
+                  {pct(best.planned > 0 ? (best.actual / best.planned) * 100 : 0)}.
+                </>
+              ) : (
+                "Tidak ada data plant pada periode terpilih."
+              )}
             </p>
           </div>
           <div className="insight warning">
             <Icon name="shield" />
             <p>
-              <b>{risk.name}</b> memiliki defect rate tertinggi (
-              {pct((risk.defect / risk.actual) * 100)}).
+              {risk ? (
+                <>
+                  <b>{risk.name}</b> memiliki defect rate tertinggi (
+                  {pct(risk.actual > 0 ? (risk.defect / risk.actual) * 100 : 0)}).
+                </>
+              ) : (
+                "Tidak ada data produk pada periode terpilih."
+              )}
             </p>
           </div>
           <div className="insight critical">
             <Icon name="machine" />
             <p>
-              <b>{machines[0].name}</b> mencatat downtime tertinggi,{" "}
-              {machines[0].downtime.toLocaleString("id-ID")} jam.
+              {machines[0] ? (
+                <>
+                  <b>{machines[0].name}</b> mencatat downtime tertinggi,{" "}
+                  {machines[0].downtime.toLocaleString("id-ID")} jam.
+                </>
+              ) : (
+                "Tidak ada data mesin pada periode terpilih."
+              )}
             </p>
           </div>
         </Card>
@@ -1394,7 +1786,7 @@ function buildAnalysisKpis(
   ];
 }
 
-function useDrillDown(data: Row[]) {
+function useDrillDown(data: Row[], defaultPeriodLabel = "01 Jan – 31 Des 2024") {
   const [levelIndex, setLevelIndex] = useState(0);
   const [trail, setTrail] = useState<string[]>([]);
   const [selectedTxId, setSelectedTxId] = useState<string | null>(null);
@@ -1538,7 +1930,7 @@ function useDrillDown(data: Row[]) {
     ? selectedTxId
     : trail.length > 0
       ? trail.join(" · ")
-      : "Tahun 2024";
+      : defaultPeriodLabel;
 
   return {
     hierarchy: DRILL_HIERARCHY,
@@ -1562,10 +1954,12 @@ function AnalysisPage({
   type,
   data,
   onMachine,
+  defaultPeriodLabel,
 }: {
   type: "production" | "quality" | "machine" | "cost";
   data: Row[];
   onMachine: (id: string) => void;
+  defaultPeriodLabel: string;
 }) {
   const [message, setMessage] = useState("");
   const {
@@ -1583,7 +1977,7 @@ function AnalysisPage({
     goToLevel,
     back,
     reset,
-  } = useDrillDown(data);
+  } = useDrillDown(data, defaultPeriodLabel);
 
   const kpis = useMemo(
     () => buildAnalysisKpis(type, kpiData, periodLabel),
@@ -1857,7 +2251,7 @@ function MachineDetail({
         <div className="detail-stats">
           <div>
             <span>Rata-rata OEE</span>
-            <b>{pct(sum(data, "oee") / data.length)}</b>
+            <b>{data.length > 0 ? pct(sum(data, "oee") / data.length) : "—"}</b>
           </div>
           <div>
             <span>Total output</span>
@@ -1894,7 +2288,8 @@ function WhatIf({ data }: { data: Row[] }) {
     planned = sum(data, "planned"),
     run = sum(data, "run");
   const regained = downtime * (reduction / 100);
-  const hourly = actual / (run + downtime);
+  const totalTime = run + downtime;
+  const hourly = totalTime > 0 ? actual / totalTime : 0;
   const additional = Math.round(regained * hourly * (1 + efficiency / 100));
   const simulated = actual + additional;
   return (
@@ -1983,7 +2378,7 @@ function WhatIf({ data }: { data: Row[] }) {
               <h3>
                 {fmt(actual)} <small>unit</small>
               </h3>
-              <p>Achievement {pct((actual / planned) * 100)}</p>
+              <p>Achievement {pct(planned > 0 ? (actual / planned) * 100 : 0)}</p>
             </Card>
             <div className="compare-arrow">
               <Icon name="arrow" />
@@ -1993,7 +2388,7 @@ function WhatIf({ data }: { data: Row[] }) {
               <h3>
                 {fmt(simulated)} <small>unit</small>
               </h3>
-              <p>Achievement {pct((simulated / planned) * 100)}</p>
+              <p>Achievement {pct(planned > 0 ? (simulated / planned) * 100 : 0)}</p>
             </Card>
           </div>
           <Card>
@@ -2011,7 +2406,7 @@ function WhatIf({ data }: { data: Row[] }) {
                   <b>{fmt(actual)}</b>
                 </label>
                 <i>
-                  <em style={{ width: `${(actual / simulated) * 100}%` }} />
+                  <em style={{ width: `${simulated > 0 ? (actual / simulated) * 100 : 0}%` }} />
                 </i>
               </div>
               <div>
@@ -2035,7 +2430,7 @@ function WhatIf({ data }: { data: Row[] }) {
               </div>
               <div>
                 <span>Perubahan achievement</span>
-                <b>+{pct(((simulated - actual) / planned) * 100)}</b>
+                <b>+{pct(planned > 0 ? ((simulated - actual) / planned) * 100 : 0)}</b>
               </div>
             </div>
           </Card>
@@ -2049,10 +2444,11 @@ function Sensitivity({ data }: { data: Row[] }) {
   const [target, setTarget] = useState(95);
   const actual = sum(data, "actual"),
     planned = sum(data, "planned"),
-    current = (actual / planned) * 100;
+    current = planned > 0 ? (actual / planned) * 100 : 0;
   const gap = Math.max(0, Math.ceil((planned * target) / 100 - actual));
-  const hourly = actual / (sum(data, "run") + sum(data, "downtime"));
-  const hours = gap / hourly;
+  const totalTime = sum(data, "run") + sum(data, "downtime");
+  const hourly = totalTime > 0 ? actual / totalTime : 0;
+  const hours = hourly > 0 ? gap / hourly : 0;
   const points = [0, 10, 20, 30, 40, 50].map((x) => ({
     name: `${x}%`,
     actual: Math.round(actual + sum(data, "downtime") * (x / 100) * hourly),
@@ -3559,12 +3955,30 @@ function Login({
   );
 }
 
-function Reports() {
+function Reports({ data, periodLabel }: { data: Row[]; periodLabel: string }) {
   const [notice, setNotice] = useState("");
+  const actual = sum(data, "actual");
+  const planned = sum(data, "planned");
+  const defect = sum(data, "defect");
+  const avgOee = data.length > 0 ? sum(data, "oee") / data.length : 0;
+  const totalDowntime = sum(data, "downtime");
+  const totalCost = sum(data, "cost");
   const reports = [
-    ["Laporan Kinerja Produksi", "Production, achievement, dan quality", "chart"],
-    ["Laporan Performa Mesin", "OEE, runtime, dan downtime", "machine"],
-    ["Ringkasan Biaya Produksi", "Material, labor, energy, dan unit cost", "wallet"],
+    [
+      "Laporan Kinerja Produksi",
+      `${fmt(actual)} unit aktual · Achievement ${pct(planned > 0 ? (actual / planned) * 100 : 0)} · Defect ${pct(actual > 0 ? (defect / actual) * 100 : 0)}`,
+      "chart",
+    ],
+    [
+      "Laporan Performa Mesin",
+      `Rata-rata OEE ${pct(avgOee)} · ${totalDowntime.toLocaleString("id-ID", { maximumFractionDigits: 1 })} jam downtime`,
+      "machine",
+    ],
+    [
+      "Ringkasan Biaya Produksi",
+      `Total biaya ${usd(totalCost)} · ${fmt(data.length)} record transaksi`,
+      "wallet",
+    ],
   ];
   return (
     <>
@@ -3589,11 +4003,13 @@ function Reports() {
             <div>
               <h3>{title}</h3>
               <p>{desc}</p>
-              <span>Periode: 01 Januari 2024</span>
+              <span>Periode: {periodLabel}</span>
             </div>
             <button
               className="outline-btn"
-              onClick={() => setNotice(`${title} diekspor sebagai PDF prototipe.`)}
+              onClick={() =>
+                setNotice(`${title} (${periodLabel}) diekspor sebagai PDF prototipe.`)
+              }
             >
               <Icon name="download" /> Ekspor PDF
             </button>
@@ -3990,7 +4406,21 @@ export default function App() {
   }, [experience, role, page]);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [dateRange, setDateRange] = useState("2024");
+  const [dateRange, setDateRange] = useState<string>(() => {
+    const raw = savedSession?.dateRange;
+    if (typeof raw === "string" && (raw === "all" || raw === "custom" || /^\d{4}-\d{2}$/.test(raw))) {
+      return raw;
+    }
+    return "all";
+  });
+  const [customStart, setCustomStart] = useState<string>(
+    typeof savedSession?.customStart === "string" ? savedSession.customStart : "2024-01-01",
+  );
+  const [customEnd, setCustomEnd] = useState<string>(
+    typeof savedSession?.customEnd === "string" ? savedSession.customEnd : "2024-12-30",
+  );
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const periodWrapRef = useRef<HTMLDivElement | null>(null);
   const [plant, setPlant] = useState("Semua Plant");
   const [department, setDepartment] = useState("Semua Departemen");
   const [product, setProduct] = useState("Semua Product Line");
@@ -4003,6 +4433,50 @@ export default function App() {
   const [notifications, setNotifications] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
+  const datasetBounds = useMemo(() => computeDatasetDateBounds(allRows), [allRows]);
+  useEffect(() => {
+    setCustomStart((prev) =>
+      !prev || prev < datasetBounds.minDate || prev > datasetBounds.maxDate
+        ? datasetBounds.minDate
+        : prev,
+    );
+    setCustomEnd((prev) =>
+      !prev || prev < datasetBounds.minDate || prev > datasetBounds.maxDate
+        ? datasetBounds.maxDate
+        : prev,
+    );
+  }, [datasetBounds.minDate, datasetBounds.maxDate]);
+  useEffect(() => {
+    try {
+      if (experience === "app") {
+        localStorage.setItem(
+          "mi_session",
+          JSON.stringify({ experience, role, page, dateRange, customStart, customEnd }),
+        );
+      } else if (experience === "landing") {
+        localStorage.removeItem("mi_session");
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [experience, role, page, dateRange, customStart, customEnd]);
+  useEffect(() => {
+    if (!calendarOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (periodWrapRef.current && !periodWrapRef.current.contains(e.target as Node)) {
+        setCalendarOpen(false);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCalendarOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onEsc);
+    };
+  }, [calendarOpen]);
   useEffect(() => {
     let active = true;
     const loadData = async () => {
@@ -4051,17 +4525,37 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+  const dateRangeLabel = useMemo(
+    () => formatDateRangeLabel(dateRange, customStart, customEnd),
+    [dateRange, customStart, customEnd],
+  );
+  const hasActiveFilter =
+    dateRange !== "all" ||
+    plant !== "Semua Plant" ||
+    department !== "Semua Departemen" ||
+    product !== "Semua Product Line" ||
+    shift !== "Semua Shift";
+  const resetAllFilters = () => {
+    setDateRange("all");
+    setCustomStart(datasetBounds.minDate);
+    setCustomEnd(datasetBounds.maxDate);
+    setCalendarOpen(false);
+    setPlant("Semua Plant");
+    setDepartment("Semua Departemen");
+    setProduct("Semua Product Line");
+    setShift("Semua Shift");
+  };
   const data = useMemo(
     () =>
       allRows.filter(
         (r) =>
-          (dateRange === "2024" || r.date === "2024-01-01") &&
+          matchesDateRange(r.date, dateRange, customStart, customEnd) &&
           (plant === "Semua Plant" || r.plant === plant) &&
           (department === "Semua Departemen" || r.dept === department) &&
           (product === "Semua Product Line" || r.product === product) &&
           (shift === "Semua Shift" || r.shift === shift),
       ),
-    [allRows, dateRange, plant, department, product, shift],
+    [allRows, dateRange, customStart, customEnd, plant, department, product, shift],
   );
   const navigate = (p: Page) => {
     setPage(p);
@@ -4095,8 +4589,7 @@ export default function App() {
   const adminOnly = ["users", "roles", "sources", "etlMonitor", "activity", "settings"].includes(
     page,
   );
-  const showFilters =
-    role !== "admin" && !adminOnly && !["etl", "etlHistory", "reports"].includes(page);
+  const showFilters = role !== "admin" && !adminOnly && !["etl", "etlHistory"].includes(page);
   return (
     <div className={`app-shell ${collapsed ? "collapsed" : ""}`}>
       <aside className={`sidebar ${mobileOpen ? "mobile-open" : ""}`} aria-label="Navigasi utama">
@@ -4252,13 +4745,79 @@ export default function App() {
           </div>
           {showFilters && (
             <div className="filter-bar">
-              <label className="period-control">
-                Rentang tanggal
-                <select value={dateRange} onChange={(e) => setDateRange(e.target.value)}>
-                  <option value="2024">01 Jan — 31 Des 2024</option>
-                  <option value="sample">01 Januari 2024</option>
-                </select>
-              </label>
+              <div className="period-control" ref={periodWrapRef}>
+                <label htmlFor="global-date-range">Rentang tanggal</label>
+                <div className="period-select-wrap">
+                  <span className="period-cal-icon" aria-hidden="true">
+                    <Icon name="calendar" size={14} />
+                  </span>
+                  <select
+                    id="global-date-range"
+                    value={dateRange}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === "custom") {
+                        setDateRange("custom");
+                        setCalendarOpen(true);
+                      } else {
+                        setDateRange(val);
+                        setCalendarOpen(false);
+                      }
+                    }}
+                  >
+                    <option value="all">01 Jan – 31 Des 2024</option>
+                    <optgroup label="Periode Bulanan">
+                      {FULL_MONTH_NAMES.map((monthName, idx) => {
+                        const val = `2024-${String(idx + 1).padStart(2, "0")}`;
+                        return (
+                          <option key={val} value={val}>
+                            {monthName} 2024
+                          </option>
+                        );
+                      })}
+                    </optgroup>
+                    <optgroup label="Rentang Kustom">
+                      <option value="custom">
+                        {dateRange === "custom"
+                          ? formatDateRangeLabel("custom", customStart, customEnd)
+                          : "Pilih rentang tanggal..."}
+                      </option>
+                    </optgroup>
+                  </select>
+                  {dateRange === "custom" && (
+                    <button
+                      type="button"
+                      className="period-edit-btn"
+                      onClick={() => setCalendarOpen((v) => !v)}
+                      title="Ubah rentang tanggal kustom"
+                      aria-label="Ubah rentang tanggal kustom"
+                    >
+                      <Icon name="calendar" size={14} />
+                    </button>
+                  )}
+                </div>
+                {calendarOpen && (
+                  <CustomDatePopover
+                    minDate={datasetBounds.minDate}
+                    maxDate={datasetBounds.maxDate}
+                    startDate={customStart}
+                    endDate={customEnd}
+                    onApply={(start, end) => {
+                      setCustomStart(start);
+                      setCustomEnd(end);
+                      setDateRange("custom");
+                      setCalendarOpen(false);
+                    }}
+                    onReset={() => {
+                      setDateRange("all");
+                      setCustomStart(datasetBounds.minDate);
+                      setCustomEnd(datasetBounds.maxDate);
+                      setCalendarOpen(false);
+                    }}
+                    onClose={() => setCalendarOpen(false)}
+                  />
+                )}
+              </div>
               <label>
                 Plant
                 <select value={plant} onChange={(e) => setPlant(e.target.value)}>
@@ -4296,9 +4855,17 @@ export default function App() {
                 </select>
               </label>
               <div className="last-update">
-                Terakhir diperbarui
-                <br />
-                <b>Preview session</b>
+                {hasActiveFilter ? (
+                  <button type="button" className="filter-reset-btn" onClick={resetAllFilters}>
+                    Reset filter
+                  </button>
+                ) : (
+                  <>
+                    Terakhir diperbarui
+                    <br />
+                    <b>Preview session</b>
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -4306,16 +4873,11 @@ export default function App() {
             <Card className="empty-state">
               <Icon name="filter" size={32} />
               <h3>Tidak ada data untuk filter ini</h3>
-              <p>Ubah kombinasi Plant, Product Line, atau Shift.</p>
-              <button
-                className="outline-btn"
-                onClick={() => {
-                  setPlant("Semua Plant");
-                  setDepartment("Semua Departemen");
-                  setProduct("Semua Product Line");
-                  setShift("Semua Shift");
-                }}
-              >
+              <p>
+                Tidak ditemukan transaksi untuk periode {dateRangeLabel} dengan kombinasi filter
+                saat ini.
+              </p>
+              <button className="outline-btn" onClick={resetAllFilters}>
                 Reset filter
               </button>
             </Card>
@@ -4325,7 +4887,7 @@ export default function App() {
                 (role === "admin" ? (
                   <AdminDashboard navigate={navigate} />
                 ) : (
-                  <Dashboard data={data} navigate={navigate} />
+                  <Dashboard data={data} navigate={navigate} periodLabel={dateRangeLabel} />
                 ))}
               {(["production", "quality", "machine", "cost"] as Page[]).includes(page) && (
                 <AnalysisPage
@@ -4333,13 +4895,14 @@ export default function App() {
                   type={page as "production" | "quality" | "machine" | "cost"}
                   data={data}
                   onMachine={setMachineDetail}
+                  defaultPeriodLabel={dateRangeLabel}
                 />
               )}
               {page === "whatif" && <WhatIf data={data} />}
               {page === "sensitivity" && <Sensitivity data={data} />}
               {page === "etl" && <ETL />}
-              {page === "data" && <DataExplorer sourceRows={allRows} onMachine={setMachineDetail} />}
-              {page === "reports" && <Reports />}
+              {page === "data" && <DataExplorer sourceRows={data} onMachine={setMachineDetail} />}
+              {page === "reports" && <Reports data={data} periodLabel={dateRangeLabel} />}
               {page === "etlHistory" && <EtlHistory />}
               {page === "users" && <UserManagement />}
               {(["roles", "sources", "etlMonitor", "activity", "settings"] as Page[]).includes(
