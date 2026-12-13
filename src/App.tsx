@@ -4817,9 +4817,13 @@ function UserManagement() {
                     </span>
                   </td>
                   <td>
-                    <button className="table-link" onClick={() => setEditing({ ...u })}>
-                      Kelola akses
-                    </button>
+                    {u.email === "admin@plant-ops.id" ? (
+                      <span style={{ color: "var(--muted)", fontSize: 12 }}>Dilindungi</span>
+                    ) : (
+                      <button className="table-link" onClick={() => setEditing({ ...u })}>
+                        Kelola akses
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -5530,35 +5534,66 @@ export default function App() {
   const [dataSource, setDataSource] = useState<"laravel" | "json" | "sample">("sample");
   const [notice, setNotice] = useState("");
   const [notifications, setNotifications] = useState(false);
+  const notifWrapRef = useRef<HTMLDivElement | null>(null);
   const [logoutConfirm, setLogoutConfirm] = useState(false);
   const [notifItems, setNotifItems] = useState<
     { id: string; title: string; body: string; time: string; target?: Page; read: boolean }[]
-  >([
-    {
-      id: "n1",
-      title: "Dataset 2024 Tervalidasi",
-      body: "10.000 record produksi siap dianalisis pada dashboard.",
-      time: "Baru saja",
-      target: "dashboard",
-      read: false,
-    },
-    {
-      id: "n2",
-      title: "Pipeline ETL Siap",
-      body: "Sumber CSV dan database Laravel tersinkronisasi.",
-      time: "Hari ini",
-      target: "etl",
-      read: false,
-    },
-    {
-      id: "n3",
-      title: "Laporan Eksekutif Tersedia",
-      body: "Ekspor PDF & CSV kini aktif untuk seluruh periode.",
-      time: "Hari ini",
-      target: "reports",
-      read: false,
-    },
-  ]);
+  >(() => {
+    let readIds: string[] = [];
+    try {
+      const raw = localStorage.getItem("mi_notif_read");
+      if (raw) readIds = JSON.parse(raw);
+    } catch {}
+    const isRead = (id: string) => Array.isArray(readIds) && readIds.includes(id);
+    return [
+      {
+        id: "n1",
+        title: "Dataset 2024 Tervalidasi",
+        body: "10.000 record produksi siap dianalisis pada dashboard.",
+        time: "Baru saja",
+        target: "dashboard",
+        read: isRead("n1"),
+      },
+      {
+        id: "n2",
+        title: "Pipeline ETL Siap",
+        body: "Sumber CSV dan database Laravel tersinkronisasi.",
+        time: "Hari ini",
+        target: "etl",
+        read: isRead("n2"),
+      },
+      {
+        id: "n3",
+        title: "Laporan Eksekutif Tersedia",
+        body: "Ekspor PDF & CSV kini aktif untuk seluruh periode.",
+        time: "Hari ini",
+        target: "reports",
+        read: isRead("n3"),
+      },
+    ];
+  });
+  const markNotifRead = (ids: string[]) => {
+    setNotifItems((prev) => {
+      const next = prev.map((x) => (ids.includes(x.id) ? { ...x, read: true } : x));
+      try {
+        localStorage.setItem(
+          "mi_notif_read",
+          JSON.stringify(next.filter((x) => x.read).map((x) => x.id)),
+        );
+      } catch {}
+      return next;
+    });
+  };
+  useEffect(() => {
+    if (!notifications) return;
+    const onOutside = (e: MouseEvent) => {
+      if (notifWrapRef.current && !notifWrapRef.current.contains(e.target as Node)) {
+        setNotifications(false);
+      }
+    };
+    document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
+  }, [notifications]);
   const unreadCount = notifItems.filter((n) => !n.read).length;
   useEffect(() => {
     if (!notice) return;
@@ -5818,7 +5853,7 @@ export default function App() {
             <Icon name="arrow" size={13} />
             <b>{pageInfo[page][0]}</b>
           </div>
-          <div className="top-actions">
+          <div className="top-actions" ref={notifWrapRef}>
             <div className="global-search" onClick={() => setCmdOpen(true)}>
               <Icon name="search" />
               <button type="button" onClick={() => setCmdOpen(true)}>
@@ -5853,9 +5888,7 @@ export default function App() {
                       key={n.id}
                       className={`notif-item ${n.read ? "" : "unread"}`}
                       onClick={() => {
-                        setNotifItems((prev) =>
-                          prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)),
-                        );
+                        markNotifRead([n.id]);
                         setNotifications(false);
                         if (n.target) navigate(n.target);
                       }}
@@ -5869,7 +5902,7 @@ export default function App() {
                 <button
                   className="notif-mark-btn"
                   onClick={() => {
-                    setNotifItems((prev) => prev.map((x) => ({ ...x, read: true })));
+                    markNotifRead(notifItems.map((x) => x.id));
                     setNotifications(false);
                   }}
                 >
@@ -5911,34 +5944,6 @@ export default function App() {
                 }}
               >
                 <Icon name="download" /> Ekspor Laporan
-              </button>
-              <button
-                className="primary-btn"
-                onClick={() => {
-                  if (role === "executive") {
-                    navigate("reports");
-                    return;
-                  }
-                  const summaryLines = [
-                    "RINGKASAN MANUFACTURING INSIGHT",
-                    `Halaman   : ${pageInfo[page][0]}`,
-                    `Pengguna  : ${userName} (${role})`,
-                    `Waktu     : ${new Date().toLocaleString("id-ID")}`,
-                    `Periode   : ${dateRangeLabel}`,
-                    `Filter    : Plant=${plant}, Dept=${department}, Product=${product}, Shift=${shift}`,
-                    `Record    : ${fmt(data.length)} baris`,
-                  ].join("\n");
-                  const blob = new Blob([summaryLines], { type: "text/plain;charset=utf-8;" });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = `ringkasan-${page}-${new Date().toISOString().slice(0, 10)}.txt`;
-                  a.click();
-                  URL.revokeObjectURL(url);
-                  setNotice(`Ringkasan ${pageInfo[page][0]} berhasil disimpan & diunduh.`);
-                }}
-              >
-                <Icon name="chart" /> {role === "executive" ? "Buat Laporan" : "Simpan Ringkasan"}
               </button>
             </div>
           </div>
