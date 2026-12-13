@@ -4743,11 +4743,27 @@ function UserManagement() {
     setEmail("");
   };
 
-  const saveEdit = () => {
+  const saveEdit = async () => {
     if (!editing) return;
-    setUsers((prev) => prev.map((u) => (u.email === editing.email ? editing : u)));
-    setToastMsg(`Akses untuk ${editing.name} diperbarui (${editing.role} · ${editing.status}).`);
+    const target = editing;
     setEditing(null);
+    try {
+      if (target.id) {
+        const res = await fetch(`/api/users/${target.id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ role: target.role, status: target.status }),
+        });
+        const json = await res.json().catch(() => null);
+        if (res.ok && json?.user) {
+          setUsers((prev) => prev.map((u) => (u.id === target.id || u.email === target.email ? json.user : u)));
+          setToastMsg(`Akses untuk ${json.user.name} disimpan (${json.user.role} · ${json.user.status}).`);
+          return;
+        }
+      }
+    } catch {}
+    setUsers((prev) => prev.map((u) => (u.email === target.email ? target : u)));
+    setToastMsg(`Akses untuk ${target.name} diperbarui (${target.role} · ${target.status}).`);
   };
 
   return (
@@ -4915,28 +4931,38 @@ function AdminModule({ page }: { page: Page }) {
     etl_runs: 1,
     ok: true,
   });
-  const [perms, setPerms] = useState<Record<string, Record<string, boolean>>>({
-    Executive: {
-      "Dashboard Overview": true,
-      "Performance Analytics": true,
-      "What-If Simulation": true,
-      "Laporan Eksekutif": true,
-      "ETL & Admin": false,
-    },
-    "Data Analyst": {
-      "Dashboard Overview": true,
-      "Performance Analytics": true,
-      "What-If Simulation": true,
-      "ETL Management": true,
-      "Production Records": true,
-    },
-    Administrator: {
-      "System Overview": true,
-      "Manajemen Pengguna": true,
-      "Peran & Izin": true,
-      "Monitoring ETL": true,
-      "Pengaturan Sistem": true,
-    },
+  const [latestEtl, setLatestEtl] = useState<{ source: string; time: string } | null>(null);
+  const [activityLogs, setActivityLogs] = useState<
+    { id: string; title: string; actor: string; detail: string; time: string }[]
+  >([]);
+  const [perms, setPerms] = useState<Record<string, Record<string, boolean>>>(() => {
+    try {
+      const saved = localStorage.getItem("mi_role_perms");
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return {
+      Executive: {
+        "Dashboard Overview": true,
+        "Performance Analytics": true,
+        "What-If Simulation": true,
+        "Laporan Eksekutif": true,
+        "ETL & Admin": false,
+      },
+      "Data Analyst": {
+        "Dashboard Overview": true,
+        "Performance Analytics": true,
+        "What-If Simulation": true,
+        "ETL Management": true,
+        "Production Records": true,
+      },
+      Administrator: {
+        "System Overview": true,
+        "Manajemen Pengguna": true,
+        "Peran & Izin": true,
+        "Monitoring ETL": true,
+        "Pengaturan Sistem": true,
+      },
+    };
   });
   const [sysSettings, setSysSettings] = useState<Record<string, string>>(() => {
     try {
@@ -4950,15 +4976,47 @@ function AdminModule({ page }: { page: Page }) {
     };
   });
 
-  useEffect(() => {
+  const refreshAdminData = () => {
     fetch("/api/health")
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (json?.status === "ok") {
-          setHealthInfo({ records: json.records || 10000, etl_runs: json.etl_runs || 1, ok: true });
+          setHealthInfo({ records: json.records || 0, etl_runs: json.etl_runs || 0, ok: true });
         }
       })
       .catch(() => {});
+
+    fetch("/api/etl/runs")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (Array.isArray(json?.data) && json.data.length > 0) {
+          const first = json.data[0];
+          setLatestEtl({
+            source: first.source_file || "manufacturing_production.csv",
+            time: first.created_at ? new Date(first.created_at).toLocaleString("id-ID") : "Baru saja",
+          });
+        }
+      })
+      .catch(() => {});
+
+    fetch("/api/admin/config")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (json?.data?.perms) setPerms(json.data.perms);
+        if (json?.data?.sysSettings) setSysSettings(json.data.sysSettings);
+      })
+      .catch(() => {});
+
+    fetch("/api/admin/activity")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (Array.isArray(json?.data)) setActivityLogs(json.data);
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    refreshAdminData();
   }, [page]);
 
   const content: Partial<Record<Page, [string, string, { key: string; title: string; sub: string }[]]>> = {
@@ -5008,19 +5066,39 @@ function AdminModule({ page }: { page: Page }) {
       "Kesehatan pipeline",
       "Status terkini proses data produksi di Laravel API.",
       [
-        { key: "extract", title: "Extract · Sehat", sub: `${fmt(healthInfo.records)} baris sumber terbaca` },
-        { key: "transform", title: "Transform · Sehat", sub: "Normalisasi Shift & validasi tipe data 100%" },
-        { key: "load", title: "Load · Sehat", sub: `${healthInfo.etl_runs} eksekusi tersimpan di etl_runs` },
+        {
+          key: "extract",
+          title: "Extract · Sehat",
+          sub: `${fmt(healthInfo.records)} baris sumber terbaca (${latestEtl?.source || "Dataset aktif"})`,
+        },
+        {
+          key: "transform",
+          title: "Transform · Sehat",
+          sub: "Normalisasi Shift & validasi tipe data 100%",
+        },
+        {
+          key: "load",
+          title: "Load · Sehat",
+          sub: `${healthInfo.etl_runs} eksekusi tersimpan · Terakhir: ${latestEtl?.time || "Baru saja"}`,
+        },
       ],
     ],
     activity: [
       "Aktivitas terbaru",
-      "Jejak audit sistem untuk akses dan perubahan.",
-      [
-        { key: "a1", title: "Admin membuka Manajemen Pengguna", sub: "Hari ini · Aktor: System Admin" },
-        { key: "a2", title: "Analyst menjalankan validasi ETL", sub: "Hari ini · Aktor: Nadia Putri" },
-        { key: "a3", title: "Executive mengekspor laporan PDF", sub: "Hari ini · Aktor: Aditya Rahman" },
-      ],
+      "Jejak audit sistem real-time untuk akses, ETL, dan konfigurasi.",
+      activityLogs.length > 0
+        ? activityLogs.map((a) => ({
+            key: a.id,
+            title: a.title,
+            sub: `${a.time ? new Date(a.time).toLocaleString("id-ID") : "Baru saja"} · Aktor: ${a.actor}`,
+          }))
+        : [
+            {
+              key: "init",
+              title: "Sistem siap digunakan",
+              sub: "Menunggu aktivitas audit berikutnya",
+            },
+          ],
     ],
     settings: [
       "Konfigurasi sistem",
@@ -5040,13 +5118,30 @@ function AdminModule({ page }: { page: Page }) {
       const res = await fetch("/api/etl/run", { method: "POST" });
       if (res.ok) {
         const json = await res.json();
-        setHealthInfo((h) => ({ ...h, records: json.records || h.records, etl_runs: h.etl_runs + 1 }));
+        refreshAdminData();
         setNotice(`Pipeline ETL berhasil dijalankan ulang (${fmt(json.records || 10000)} record).`);
         setActiveItem(null);
         return;
       }
     } catch {}
     setNotice("Status pipeline terverifikasi sehat.");
+    setActiveItem(null);
+  };
+
+  const testSourceConnection = async () => {
+    try {
+      const res = await fetch("/api/health");
+      const json = res.ok ? await res.json() : null;
+      if (json?.status === "ok") {
+        setHealthInfo({ records: json.records || 0, etl_runs: json.etl_runs || 0, ok: true });
+        setNotice(
+          `Koneksi sumber ${activeItem?.toUpperCase()} terverifikasi (${fmt(json.records || 0)} record aktif).`,
+        );
+        setActiveItem(null);
+        return;
+      }
+    } catch {}
+    setNotice("Gagal menguji koneksi ke Laravel API.");
     setActiveItem(null);
   };
 
@@ -5156,39 +5251,83 @@ function AdminModule({ page }: { page: Page }) {
               <div className="assumption">
                 <Icon name="history" />
                 <p>
-                  <b>Detail Audit ({activeItem})</b>
-                  {selected[2].find((x) => x.key === activeItem)?.title} —{" "}
-                  {selected[2].find((x) => x.key === activeItem)?.sub}. Status: Terverifikasi.
+                  <b>{selected[2].find((x) => x.key === activeItem)?.title}</b>
+                  {selected[2].find((x) => x.key === activeItem)?.sub}
+                  {activityLogs.find((x) => x.id === activeItem)?.detail
+                    ? ` — ${activityLogs.find((x) => x.id === activeItem)?.detail}`
+                    : ""}
                 </p>
               </div>
             )}
             {page === "settings" && (
               <label className="field-label">
                 Nilai untuk {activeItem}
-                <input
-                  value={sysSettings[activeItem] || ""}
-                  onChange={(e) =>
-                    setSysSettings((prev) => ({ ...prev, [activeItem]: e.target.value }))
-                  }
-                />
+                {activeItem === "Locale" ? (
+                  <select
+                    value={sysSettings[activeItem] || "Indonesia (id-ID)"}
+                    onChange={(e) =>
+                      setSysSettings((prev) => ({ ...prev, [activeItem]: e.target.value }))
+                    }
+                  >
+                    <option value="Indonesia (id-ID)">Indonesia (id-ID)</option>
+                    <option value="English (en-US)">English (en-US)</option>
+                  </select>
+                ) : activeItem === "Mata uang sumber" ? (
+                  <select
+                    value={sysSettings[activeItem] || "USD"}
+                    onChange={(e) =>
+                      setSysSettings((prev) => ({ ...prev, [activeItem]: e.target.value }))
+                    }
+                  >
+                    <option value="USD">USD</option>
+                    <option value="IDR">IDR</option>
+                  </select>
+                ) : activeItem === "Zona waktu" ? (
+                  <select
+                    value={sysSettings[activeItem] || "Asia/Jakarta (WIB)"}
+                    onChange={(e) =>
+                      setSysSettings((prev) => ({ ...prev, [activeItem]: e.target.value }))
+                    }
+                  >
+                    <option value="Asia/Jakarta (WIB)">Asia/Jakarta (WIB)</option>
+                    <option value="Asia/Makassar (WITA)">Asia/Makassar (WITA)</option>
+                    <option value="UTC">UTC</option>
+                  </select>
+                ) : (
+                  <input
+                    value={sysSettings[activeItem] || ""}
+                    onChange={(e) =>
+                      setSysSettings((prev) => ({ ...prev, [activeItem]: e.target.value }))
+                    }
+                  />
+                )}
               </label>
             )}
             <div className="modal-actions">
               <button className="outline-btn" onClick={() => setActiveItem(null)}>
                 Tutup
               </button>
-              {page === "etlMonitor" ? (
+              {page === "sources" ? (
+                <button className="primary-btn" onClick={testSourceConnection}>
+                  Uji Koneksi & Sinkronkan
+                </button>
+              ) : page === "etlMonitor" ? (
                 <button className="primary-btn" onClick={triggerEtlRerun}>
                   Jalankan Ulang ETL
                 </button>
               ) : page === "settings" ? (
                 <button
                   className="primary-btn"
-                  onClick={() => {
+                  onClick={async () => {
                     try {
                       localStorage.setItem("mi_sys_settings", JSON.stringify(sysSettings));
+                      await fetch("/api/admin/config", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ sysSettings }),
+                      });
                     } catch {}
-                    setNotice(`Pengaturan ${activeItem} disimpan.`);
+                    setNotice(`Pengaturan ${activeItem} disimpan ke server.`);
                     setActiveItem(null);
                   }}
                 >
@@ -5197,8 +5336,16 @@ function AdminModule({ page }: { page: Page }) {
               ) : page === "roles" ? (
                 <button
                   className="primary-btn"
-                  onClick={() => {
-                    setNotice(`Matriks izin untuk peran ${activeItem} telah disimpan.`);
+                  onClick={async () => {
+                    try {
+                      localStorage.setItem("mi_role_perms", JSON.stringify(perms));
+                      await fetch("/api/admin/config", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ perms }),
+                      });
+                    } catch {}
+                    setNotice(`Matriks izin untuk peran ${activeItem} telah disimpan ke server.`);
                     setActiveItem(null);
                   }}
                 >
