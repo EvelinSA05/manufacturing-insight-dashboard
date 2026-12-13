@@ -2737,13 +2737,28 @@ function ETL({ onReload }: { onReload?: () => void }) {
     [noticeText, setNoticeText] = useState("10.000 record berhasil disinkronkan ke database Laravel."),
     [confirm, setConfirm] = useState(false),
     [rollbackConfirm, setRollbackConfirm] = useState(false),
+    [restoreTarget, setRestoreTarget] = useState<{
+      id: string;
+      rawId: number;
+      source: string;
+      after: string;
+    } | null>(null),
     [fileName, setFileName] = useState("manufacturing_production.csv"),
     [selectedFile, setSelectedFile] = useState<File | null>(null),
     [rowCount, setRowCount] = useState(10000),
     [colCount, setColCount] = useState(46),
     fileInputRef = useRef<HTMLInputElement | null>(null),
     [runs, setRuns] = useState<
-      { id: string; source: string; time: string; before: string; after: string; status: string }[]
+      {
+        id: string;
+        rawId?: number;
+        source: string;
+        time: string;
+        before: string;
+        after: string;
+        status: string;
+        canRestore?: boolean;
+      }[]
     >([
       {
         id: "ETL-001",
@@ -2756,27 +2771,32 @@ function ETL({ onReload }: { onReload?: () => void }) {
     ]);
   useAutoDismiss(done, () => setDone(false));
 
+  const fetchRuns = async () => {
+    try {
+      const r = await fetch("/api/etl/runs");
+      const json = r.ok ? await r.json() : null;
+      if (Array.isArray(json?.data) && json.data.length > 0) {
+        const latest = json.data[0];
+        if (latest?.loaded_rows) setRowCount(Number(latest.loaded_rows));
+        if (latest?.source_file) setFileName(latest.source_file);
+        setRuns(
+          json.data.map((x: any) => ({
+            id: `ETL-${String(x.id).padStart(3, "0")}`,
+            rawId: Number(x.id),
+            source: x.source_file,
+            time: x.created_at ? new Date(x.created_at).toLocaleString("id-ID") : "Baru saja",
+            before: `${fmt(x.total_rows)} record`,
+            after: `${fmt(x.loaded_rows)} record`,
+            status: x.status === "success" ? "Berhasil" : x.status,
+            canRestore: Boolean(x.can_restore),
+          })),
+        );
+      }
+    } catch {}
+  };
+
   useEffect(() => {
-    fetch("/api/etl/runs")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json) => {
-        if (Array.isArray(json?.data) && json.data.length > 0) {
-          const latest = json.data[0];
-          if (latest?.loaded_rows) setRowCount(Number(latest.loaded_rows));
-          if (latest?.source_file) setFileName(latest.source_file);
-          setRuns(
-            json.data.map((x: any) => ({
-              id: `ETL-${String(x.id).padStart(3, "0")}`,
-              source: x.source_file,
-              time: x.created_at ? new Date(x.created_at).toLocaleString("id-ID") : "Baru saja",
-              before: `${fmt(x.total_rows)} record`,
-              after: `${fmt(x.loaded_rows)} record`,
-              status: x.status === "success" ? "Berhasil" : x.status,
-            })),
-          );
-        }
-      })
-      .catch(() => {});
+    fetchRuns();
   }, []);
 
   const run = async () => {
@@ -2797,17 +2817,7 @@ function ETL({ onReload }: { onReload?: () => void }) {
         const cnt = Number(json?.records) || rowCount;
         setRowCount(cnt);
         setNoticeText(json?.message || `${fmt(cnt)} record berhasil diproses oleh Laravel ETL Pipeline.`);
-        setRuns((prev) => [
-          {
-            id: `ETL-${String(prev.length + 1).padStart(3, "0")}`,
-            source: fileName,
-            time: new Date().toLocaleString("id-ID"),
-            before: `${fmt(cnt)} record`,
-            after: `${fmt(cnt)} record`,
-            status: "Berhasil",
-          },
-          ...prev,
-        ]);
+        await fetchRuns();
         setSelectedFile(null);
         if (fileInputRef.current) fileInputRef.current.value = "";
         onReload?.();
@@ -2843,23 +2853,40 @@ function ETL({ onReload }: { onReload?: () => void }) {
         setSelectedFile(null);
         setRowCount(cnt);
         setNoticeText(json?.message || `Berhasil mengembalikan ${fmt(cnt)} record sebelumnya.`);
-        setRuns((prev) => [
-          {
-            id: `ETL-${String(prev.length + 1).padStart(3, "0")}`,
-            source: "Rollback (Data Sebelumnya)",
-            time: new Date().toLocaleString("id-ID"),
-            before: `${fmt(cnt)} record`,
-            after: `${fmt(cnt)} record`,
-            status: "Berhasil",
-          },
-          ...prev,
-        ]);
+        await fetchRuns();
         onReload?.();
       } else {
         setNoticeText(json?.message || "Gagal mengembalikan data sebelumnya.");
       }
     } catch {
       setNoticeText("Server Laravel tidak aktif untuk rollback.");
+    } finally {
+      setRunning(false);
+      setDone(true);
+    }
+  };
+  const restoreRun = async () => {
+    if (!restoreTarget) return;
+    const target = restoreTarget;
+    setRestoreTarget(null);
+    setRunning(true);
+    setDone(false);
+    try {
+      const res = await fetch(`/api/etl/runs/${target.rawId}/restore`, { method: "POST" });
+      const json = await res.json().catch(() => null);
+      if (res.ok) {
+        const cnt = Number(json?.records) || 10000;
+        setFileName(target.source);
+        setSelectedFile(null);
+        setRowCount(cnt);
+        setNoticeText(json?.message || `Berhasil memulihkan ${fmt(cnt)} record dari ${target.id}.`);
+        await fetchRuns();
+        onReload?.();
+      } else {
+        setNoticeText(json?.message || `Gagal memulihkan data dari ${target.id}.`);
+      }
+    } catch {
+      setNoticeText("Server Laravel tidak aktif untuk memulihkan riwayat ETL.");
     } finally {
       setRunning(false);
       setDone(true);
@@ -3015,6 +3042,7 @@ function ETL({ onReload }: { onReload?: () => void }) {
                 <th>Before</th>
                 <th>After</th>
                 <th>Status</th>
+                <th>Aksi</th>
               </tr>
             </thead>
             <tbody>
@@ -3029,6 +3057,27 @@ function ETL({ onReload }: { onReload?: () => void }) {
                   <td>{r.after}</td>
                   <td>
                     <span className="badge success">{r.status}</span>
+                  </td>
+                  <td>
+                    {r.canRestore && r.rawId ? (
+                      <button
+                        className="outline-btn"
+                        style={{ padding: "5px 10px", fontSize: 12 }}
+                        disabled={running}
+                        onClick={() =>
+                          setRestoreTarget({
+                            id: r.id,
+                            rawId: r.rawId!,
+                            source: r.source,
+                            after: r.after,
+                          })
+                        }
+                      >
+                        <Icon name="history" /> Pulihkan
+                      </button>
+                    ) : (
+                      <span style={{ color: "var(--muted)", fontSize: 12 }}>—</span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -3075,6 +3124,28 @@ function ETL({ onReload }: { onReload?: () => void }) {
               </button>
               <button className="primary-btn" onClick={rollback}>
                 Ya, kembalikan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {restoreTarget && (
+        <div className="modal-backdrop" onClick={() => setRestoreTarget(null)}>
+          <div className="confirm-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-icon">
+              <Icon name="history" />
+            </div>
+            <h3>Pulihkan data dari {restoreTarget.id}?</h3>
+            <p>
+              Database Laravel akan dikembalikan ke dataset <b>{restoreTarget.source}</b> (
+              {restoreTarget.after}).
+            </p>
+            <div className="modal-actions">
+              <button className="outline-btn" onClick={() => setRestoreTarget(null)}>
+                Batal
+              </button>
+              <button className="primary-btn" onClick={restoreRun}>
+                Ya, pulihkan
               </button>
             </div>
           </div>
