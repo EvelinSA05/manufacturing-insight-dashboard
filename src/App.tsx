@@ -1117,14 +1117,31 @@ function CustomDatePopover({
   );
 }
 
-const fmt = (n: number) => new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 }).format(n);
-const usd = (n: number) =>
-  new Intl.NumberFormat("id-ID", {
+const getSysSettings = (): Record<string, string> => {
+  try {
+    const raw = localStorage.getItem("mi_sys_settings");
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return {
+    Locale: "Indonesia (id-ID)",
+    "Mata uang sumber": "USD",
+    "Zona waktu": "Asia/Jakarta (WIB)",
+  };
+};
+const getLocaleCode = () => (getSysSettings().Locale?.includes("en-US") ? "en-US" : "id-ID");
+const getCurrencyCode = () => (getSysSettings()["Mata uang sumber"] === "IDR" ? "IDR" : "USD");
+const fmt = (n: number) =>
+  new Intl.NumberFormat(getLocaleCode(), { maximumFractionDigits: 0 }).format(n);
+const usd = (n: number) => {
+  const cur = getCurrencyCode();
+  const val = cur === "IDR" ? n * 16000 : n;
+  return new Intl.NumberFormat(getLocaleCode(), {
     style: "currency",
-    currency: "USD",
+    currency: cur,
     maximumFractionDigits: 0,
-  }).format(n);
-const pct = (n: number) => `${n.toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`;
+  }).format(val);
+};
+const pct = (n: number) => `${n.toLocaleString(getLocaleCode(), { maximumFractionDigits: 1 })}%`;
 const sum = (data: Row[], key: keyof Row) => data.reduce((a, r) => a + (Number(r[key]) || 0), 0);
 
 function aggregate(data: Row[], key: keyof Row) {
@@ -1690,7 +1707,7 @@ function Dashboard({
           value={usd(sum(data, "cost"))}
           icon="wallet"
           tone="navy"
-          note="Mata uang sumber: USD"
+          note={`Mata uang sumber: ${getCurrencyCode()}`}
         />
       </div>
       <div className="content-grid wide-left">
@@ -4250,7 +4267,7 @@ function Login({
   data = rows,
 }: {
   onBack: () => void;
-  onSuccess: (role: Role) => void;
+  onSuccess: (role: Role, user?: { name: string; email: string }) => void;
   data?: Row[];
 }) {
   const [email, setEmail] = useState("aditya.rahman@plant-ops.id");
@@ -4259,6 +4276,7 @@ function Login({
   const [show, setShow] = useState(false);
   const [remember, setRemember] = useState(true);
   const [status, setStatus] = useState<"idle" | "loading" | "error" | "success" | "forgot">("idle");
+  const [errorMsg, setErrorMsg] = useState("Email atau password tidak sesuai dengan akun terdaftar.");
 
   const previewRows = data.length > 0 ? data : rows;
   const planned = sum(previewRows, "planned");
@@ -4315,13 +4333,20 @@ function Login({
         const nextRole: Role = json?.user?.role || role;
         setRole(nextRole);
         setStatus("success");
-        window.setTimeout(() => onSuccess(nextRole), 350);
+        window.setTimeout(
+          () =>
+            onSuccess(nextRole, {
+              name: json?.user?.name || currentMeta.name,
+              email: json?.user?.email || email.trim(),
+            }),
+          350,
+        );
         return;
       }
-      if (res.status === 401) {
-        setStatus("error");
-        return;
-      }
+      const errJson = await res.json().catch(() => null);
+      setErrorMsg(errJson?.message || "Email atau password tidak sesuai dengan akun terdaftar.");
+      setStatus("error");
+      return;
     } catch {
       // Fallback when Laravel API server is offline
     }
@@ -4333,11 +4358,12 @@ function Login({
         "admin@plant-ops.id",
       ].includes(email.trim().toLowerCase());
     if (!validOffline) {
+      setErrorMsg("Email atau password tidak sesuai dengan akun terdaftar.");
       setStatus("error");
       return;
     }
     setStatus("success");
-    window.setTimeout(() => onSuccess(role), 350);
+    window.setTimeout(() => onSuccess(role, { name: currentMeta.name, email: email.trim() }), 350);
   };
   return (
     <div className="login-shell">
@@ -4419,7 +4445,8 @@ function Login({
             <div className="form-alert error">
               <Icon name="info" />
               <span>
-                <b>Login gagal</b>Email atau password tidak sesuai dengan akun terdaftar.
+                <b>Login gagal</b>
+                {errorMsg}
               </span>
             </div>
           )}
@@ -4926,7 +4953,7 @@ function UserManagement() {
   );
 }
 
-function AdminModule({ page }: { page: Page }) {
+function AdminModule({ page, onConfigChange }: { page: Page; onConfigChange?: () => void }) {
   const [notice, setNotice] = useState("");
   useAutoDismiss(notice, () => setNotice(""));
   const [activeItem, setActiveItem] = useState<string | null>(null);
@@ -5333,6 +5360,7 @@ function AdminModule({ page }: { page: Page }) {
                     } catch {}
                     setNotice(`Pengaturan ${activeItem} disimpan ke server.`);
                     setActiveItem(null);
+                    onConfigChange?.();
                   }}
                 >
                   Simpan Pengaturan
@@ -5351,6 +5379,7 @@ function AdminModule({ page }: { page: Page }) {
                     } catch {}
                     setNotice(`Matriks izin untuk peran ${activeItem} telah disimpan ke server.`);
                     setActiveItem(null);
+                    onConfigChange?.();
                   }}
                 >
                   Simpan Izin
@@ -5496,17 +5525,53 @@ export default function App() {
       : "executive",
   );
   const [page, setPage] = useState<Page>(savedSession?.page || "dashboard");
+  const [sessionUser, setSessionUser] = useState<{ name: string; email: string } | null>(
+    savedSession?.user || null,
+  );
+  const [rolePerms, setRolePerms] = useState<Record<string, Record<string, boolean>>>(() => {
+    try {
+      const raw = localStorage.getItem("mi_role_perms");
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    return {};
+  });
+  const [configRev, setConfigRev] = useState(0);
+  const syncAdminConfig = () => {
+    fetch("/api/admin/config")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (json?.data?.perms) {
+          setRolePerms(json.data.perms);
+          try {
+            localStorage.setItem("mi_role_perms", JSON.stringify(json.data.perms));
+          } catch {}
+        }
+        if (json?.data?.sysSettings) {
+          try {
+            localStorage.setItem("mi_sys_settings", JSON.stringify(json.data.sysSettings));
+          } catch {}
+        }
+        setConfigRev((v) => v + 1);
+      })
+      .catch(() => setConfigRev((v) => v + 1));
+  };
+  useEffect(() => {
+    syncAdminConfig();
+  }, [experience, role]);
   useEffect(() => {
     try {
       if (experience === "app") {
-        localStorage.setItem("mi_session", JSON.stringify({ experience, role, page }));
+        localStorage.setItem(
+          "mi_session",
+          JSON.stringify({ experience, role, page, user: sessionUser }),
+        );
       } else if (experience === "landing") {
         localStorage.removeItem("mi_session");
       }
     } catch {
       // ignore storage errors
     }
-  }, [experience, role, page]);
+  }, [experience, role, page, sessionUser]);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [dateRange, setDateRange] = useState<string>(() => {
@@ -5738,13 +5803,16 @@ export default function App() {
     setMobileOpen(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
-  const login = (nextRole: Role) => {
+  const login = (nextRole: Role, nextUser?: { name: string; email: string }) => {
     setRole(nextRole);
+    setSessionUser(nextUser || null);
     setPage("dashboard");
     setExperience("app");
+    syncAdminConfig();
   };
   const logout = () => {
     setExperience("landing");
+    setSessionUser(null);
     setMobileOpen(false);
     setMachineDetail(null);
   };
@@ -5758,10 +5826,67 @@ export default function App() {
     analyst: "Data Analyst / Operator",
     admin: "System Administrator",
   }[role];
-  const initials = { executive: "AR", analyst: "NP", admin: "SA" }[role];
-  const userName = { executive: "Aditya Rahman", analyst: "Nadia Putri", admin: "System Admin" }[
+  const userName =
+    sessionUser?.name ||
+    { executive: "Aditya Rahman", analyst: "Nadia Putri", admin: "System Admin" }[role];
+  const initials = userName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() || "")
+    .join("");
+  const permRoleKey = { executive: "Executive", analyst: "Data Analyst", admin: "Administrator" }[
     role
   ];
+  const activePerms = rolePerms[permRoleKey] || {};
+  const isPageAllowed = (p: Page): boolean => {
+    if (Object.keys(activePerms).length === 0) return true;
+    if (role === "executive") {
+      if (p === "dashboard") return activePerms["Dashboard Overview"] ?? true;
+      if (["production", "quality", "machine", "cost"].includes(p))
+        return activePerms["Performance Analytics"] ?? true;
+      if (["whatif", "sensitivity"].includes(p)) return activePerms["What-If Simulation"] ?? true;
+      if (p === "reports") return activePerms["Laporan Eksekutif"] ?? true;
+      return false;
+    }
+    if (role === "analyst") {
+      if (p === "dashboard") return activePerms["Dashboard Overview"] ?? true;
+      if (["production", "quality", "machine", "cost"].includes(p))
+        return activePerms["Performance Analytics"] ?? true;
+      if (["whatif", "sensitivity"].includes(p)) return activePerms["What-If Simulation"] ?? true;
+      if (["etl", "etlHistory"].includes(p)) return activePerms["ETL Management"] ?? true;
+      if (p === "data") return activePerms["Production Records"] ?? true;
+      return false;
+    }
+    if (role === "admin") {
+      if (p === "dashboard") return activePerms["System Overview"] ?? true;
+      if (p === "users") return activePerms["Manajemen Pengguna"] ?? true;
+      if (p === "roles") return activePerms["Peran & Izin"] ?? true;
+      if (["etlMonitor", "sources", "activity"].includes(p))
+        return activePerms["Monitoring ETL"] ?? true;
+      if (p === "settings") return activePerms["Pengaturan Sistem"] ?? true;
+      return false;
+    }
+    return true;
+  };
+  const visibleNavGroups = useMemo(
+    () =>
+      roleNav[role]
+        .map((g) => ({
+          ...g,
+          items: g.items.filter((item) => isPageAllowed(item[0] as Page)),
+        }))
+        .filter((g) => g.items.length > 0),
+    [role, rolePerms, configRev],
+  );
+  useEffect(() => {
+    if (experience === "app" && !isPageAllowed(page)) {
+      const firstAllowed = visibleNavGroups[0]?.items[0]?.[0] as Page | undefined;
+      if (firstAllowed && firstAllowed !== page) {
+        setPage(firstAllowed);
+      }
+    }
+  }, [experience, page, rolePerms, configRev]);
   const adminOnly = ["users", "roles", "sources", "etlMonitor", "activity", "settings"].includes(
     page,
   );
@@ -5789,7 +5914,7 @@ export default function App() {
           </button>
         </div>
         <nav>
-          {roleNav[role].map((g) => (
+          {visibleNavGroups.map((g) => (
             <div className="nav-group" key={g.label}>
               <label>{g.label}</label>
               {g.items.map((item) => (
@@ -6090,7 +6215,7 @@ export default function App() {
               {page === "users" && <UserManagement />}
               {(["roles", "sources", "etlMonitor", "activity", "settings"] as Page[]).includes(
                 page,
-              ) && <AdminModule page={page} />}
+              ) && <AdminModule page={page} onConfigChange={syncAdminConfig} />}
             </>
           )}
           <footer>
