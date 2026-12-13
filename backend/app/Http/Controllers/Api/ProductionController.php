@@ -151,16 +151,44 @@ class ProductionController extends Controller
             }
 
             $idx = array_flip(array_map('trim', $headers));
-            $required = ['Record_ID', 'Date', 'Plant_Location', 'Department', 'Machine_ID', 'Planned_Production_Qty', 'Actual_Production_Qty'];
-            foreach ($required as $col) {
-                if (! isset($idx[$col])) {
-                    fclose($handle);
-                    return response()->json([
-                        'status' => 'error',
-                        'message' => "Kolom wajib '{$col}' tidak ditemukan pada file CSV.",
-                    ], 422);
+            $col = function (array $names) use ($idx): ?int {
+                foreach ($names as $n) {
+                    if (isset($idx[$n])) {
+                        return $idx[$n];
+                    }
                 }
+                return null;
+            };
+
+            $idIdx = $col(['Record_ID', 'id']);
+            $plannedIdx = $col(['Planned_Production_Qty', 'planned']);
+            $actualIdx = $col(['Actual_Production_Qty', 'actual']);
+            if ($idIdx === null || $plannedIdx === null || $actualIdx === null) {
+                fclose($handle);
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Format kolom CSV tidak dikenali. Pastikan kolom Record_ID/id, Planned, dan Actual tersedia.',
+                ], 422);
             }
+
+            $dateIdx = $col(['Date', 'date']);
+            $plantIdx = $col(['Plant_Location', 'plant']);
+            $deptIdx = $col(['Department', 'dept']);
+            $machineIdx = $col(['Machine_ID', 'machine']);
+            $machineTypeIdx = $col(['Machine_Type', 'machineType']);
+            $productIdx = $col(['Product_Line', 'product']);
+            $shiftIdx = $col(['Shift', 'shift']);
+            $defectIdx = $col(['Defective_Qty', 'defect']);
+            $goodIdx = $col(['Good_Production_Qty', 'good']);
+            $runIdx = $col(['Actual_Run_Time_Hours', 'run']);
+            $downtimeIdx = $col(['Downtime_Hours', 'downtime']);
+            $reasonIdx = $col(['Downtime_Reason', 'reason']);
+            $materialIdx = $col(['Material_Cost_USD', 'material']);
+            $laborIdx = $col(['Labor_Cost_USD', 'labor']);
+            $energyIdx = $col(['Energy_Cost_USD', 'energy']);
+            $costIdx = $col(['Total_Production_Cost_USD', 'cost']);
+            $unitCostIdx = $col(['Unit_Production_Cost_USD', 'unitCost']);
+            $oeeIdx = $col(['OEE_Percentage', 'oee']);
 
             $now = now()->toDateTimeString();
             $batch = [];
@@ -169,36 +197,37 @@ class ProductionController extends Controller
             DB::table('production_records')->truncate();
 
             while (($row = fgetcsv($handle)) !== false) {
-                if (count($row) < 7 || empty(trim($row[$idx['Record_ID']] ?? ''))) {
+                $recId = trim($row[$idIdx] ?? '');
+                if ($recId === '') {
                     continue;
                 }
                 $total++;
-                $rawShift = trim($row[$idx['Shift'] ?? -1] ?? '');
+                $rawShift = $shiftIdx !== null ? trim($row[$shiftIdx] ?? '') : '';
                 $shift = preg_match('/Shift\s+[A-C]/i', $rawShift, $m) ? $m[0] : ($rawShift ?: 'Shift A');
-                $reason = trim($row[$idx['Downtime_Reason'] ?? -1] ?? '') ?: '—';
+                $reason = ($reasonIdx !== null ? trim($row[$reasonIdx] ?? '') : '') ?: '—';
 
                 $batch[] = [
-                    'record_id' => trim($row[$idx['Record_ID']]),
-                    'date' => trim($row[$idx['Date']] ?? '2024-01-01'),
-                    'plant' => trim($row[$idx['Plant_Location']] ?? 'Plant Alpha'),
-                    'dept' => trim($row[$idx['Department']] ?? 'Machining'),
-                    'machine' => trim($row[$idx['Machine_ID']] ?? 'CNC-101'),
-                    'machine_type' => trim($row[$idx['Machine_Type'] ?? -1] ?? 'Machine'),
-                    'product' => trim($row[$idx['Product_Line'] ?? -1] ?? 'General'),
+                    'record_id' => $recId,
+                    'date' => $dateIdx !== null ? trim($row[$dateIdx] ?? '2024-01-01') : '2024-01-01',
+                    'plant' => $plantIdx !== null ? trim($row[$plantIdx] ?? 'Plant Alpha') : 'Plant Alpha',
+                    'dept' => $deptIdx !== null ? trim($row[$deptIdx] ?? 'Machining') : 'Machining',
+                    'machine' => $machineIdx !== null ? trim($row[$machineIdx] ?? 'CNC-101') : 'CNC-101',
+                    'machine_type' => $machineTypeIdx !== null ? trim($row[$machineTypeIdx] ?? 'Machine') : 'Machine',
+                    'product' => $productIdx !== null ? trim($row[$productIdx] ?? 'General') : 'General',
                     'shift' => $shift,
-                    'planned' => (int) ($row[$idx['Planned_Production_Qty']] ?? 0),
-                    'actual' => (int) ($row[$idx['Actual_Production_Qty']] ?? 0),
-                    'defect' => (int) ($row[$idx['Defective_Qty'] ?? -1] ?? 0),
-                    'good' => (int) ($row[$idx['Good_Production_Qty'] ?? -1] ?? 0),
-                    'run' => (float) ($row[$idx['Actual_Run_Time_Hours'] ?? -1] ?? 0),
-                    'downtime' => (float) ($row[$idx['Downtime_Hours'] ?? -1] ?? 0),
+                    'planned' => (int) ($row[$plannedIdx] ?? 0),
+                    'actual' => (int) ($row[$actualIdx] ?? 0),
+                    'defect' => $defectIdx !== null ? (int) ($row[$defectIdx] ?? 0) : 0,
+                    'good' => $goodIdx !== null ? (int) ($row[$goodIdx] ?? 0) : 0,
+                    'run' => $runIdx !== null ? (float) ($row[$runIdx] ?? 0) : 0,
+                    'downtime' => $downtimeIdx !== null ? (float) ($row[$downtimeIdx] ?? 0) : 0,
                     'reason' => $reason,
-                    'material' => (float) ($row[$idx['Material_Cost_USD'] ?? -1] ?? 0),
-                    'labor' => (float) ($row[$idx['Labor_Cost_USD'] ?? -1] ?? 0),
-                    'energy' => (float) ($row[$idx['Energy_Cost_USD'] ?? -1] ?? 0),
-                    'cost' => (float) ($row[$idx['Total_Production_Cost_USD'] ?? -1] ?? 0),
-                    'unit_cost' => (float) ($row[$idx['Unit_Production_Cost_USD'] ?? -1] ?? 0),
-                    'oee' => (float) ($row[$idx['OEE_Percentage'] ?? -1] ?? 0),
+                    'material' => $materialIdx !== null ? (float) ($row[$materialIdx] ?? 0) : 0,
+                    'labor' => $laborIdx !== null ? (float) ($row[$laborIdx] ?? 0) : 0,
+                    'energy' => $energyIdx !== null ? (float) ($row[$energyIdx] ?? 0) : 0,
+                    'cost' => $costIdx !== null ? (float) ($row[$costIdx] ?? 0) : 0,
+                    'unit_cost' => $unitCostIdx !== null ? (float) ($row[$unitCostIdx] ?? 0) : 0,
+                    'oee' => $oeeIdx !== null ? (float) ($row[$oeeIdx] ?? 0) : 0,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ];
