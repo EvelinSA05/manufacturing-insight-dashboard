@@ -2935,12 +2935,20 @@ function ETL({ onReload }: { onReload?: () => void }) {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".csv,.xlsx"
+              accept=".csv,.pbix,.zip"
               onChange={async (event) => {
                 const file = event.target.files?.[0];
                 if (file) {
                   setSelectedFile(file);
                   setFileName(file.name);
+                  const lower = file.name.toLowerCase();
+                  if (lower.endsWith(".pbix") || lower.endsWith(".zip")) {
+                    setRowCount(10000);
+                    setColCount(50);
+                    setNoticeText(`File Power BI ${file.name} siap diekstrak — klik Jalankan ETL untuk memproses ke database.`);
+                    setDone(true);
+                    return;
+                  }
                   const text = await file.text();
                   const nonEmptyLines = text
                     .split(/\r?\n/)
