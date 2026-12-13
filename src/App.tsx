@@ -2736,9 +2736,11 @@ function ETL({ onReload }: { onReload?: () => void }) {
     [done, setDone] = useState(false),
     [noticeText, setNoticeText] = useState("10.000 record berhasil disinkronkan ke database Laravel."),
     [confirm, setConfirm] = useState(false),
+    [rollbackConfirm, setRollbackConfirm] = useState(false),
     [fileName, setFileName] = useState("manufacturing_production.csv"),
     [selectedFile, setSelectedFile] = useState<File | null>(null),
     [rowCount, setRowCount] = useState(10000),
+    fileInputRef = useRef<HTMLInputElement | null>(null),
     [runs, setRuns] = useState<
       { id: string; source: string; time: string; before: string; after: string; status: string }[]
     >([
@@ -2802,12 +2804,57 @@ function ETL({ onReload }: { onReload?: () => void }) {
           },
           ...prev,
         ]);
+        setSelectedFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = "";
         onReload?.();
       } else {
         setNoticeText(json?.message || `Gagal memproses ${fileName}.`);
       }
     } catch {
       setNoticeText(`${fmt(rowCount)} record tervalidasi (mode lokal).`);
+    } finally {
+      setRunning(false);
+      setDone(true);
+    }
+  };
+  const cancelImport = () => {
+    setSelectedFile(null);
+    setFileName("manufacturing_production.csv");
+    setRowCount(10000);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    setNoticeText("Impor file dibatalkan. Dataset tetap menggunakan data sebelumnya.");
+    setDone(true);
+  };
+  const rollback = async () => {
+    setRollbackConfirm(false);
+    setRunning(true);
+    setDone(false);
+    try {
+      const res = await fetch("/api/etl/rollback", { method: "POST" });
+      const json = await res.json().catch(() => null);
+      if (res.ok) {
+        const cnt = Number(json?.records) || 10000;
+        setFileName("manufacturing_production.csv");
+        setSelectedFile(null);
+        setRowCount(cnt);
+        setNoticeText(json?.message || `Berhasil mengembalikan ${fmt(cnt)} record sebelumnya.`);
+        setRuns((prev) => [
+          {
+            id: `ETL-${String(prev.length + 1).padStart(3, "0")}`,
+            source: "Rollback (Data Sebelumnya)",
+            time: new Date().toLocaleString("id-ID"),
+            before: `${fmt(cnt)} record`,
+            after: `${fmt(cnt)} record`,
+            status: "Berhasil",
+          },
+          ...prev,
+        ]);
+        onReload?.();
+      } else {
+        setNoticeText(json?.message || "Gagal mengembalikan data sebelumnya.");
+      }
+    } catch {
+      setNoticeText("Server Laravel tidak aktif untuk rollback.");
     } finally {
       setRunning(false);
       setDone(true);
@@ -2837,6 +2884,7 @@ function ETL({ onReload }: { onReload?: () => void }) {
           <label className="outline-btn upload-control">
             <Icon name="upload" /> Impor Dataset
             <input
+              ref={fileInputRef}
               type="file"
               accept=".csv,.xlsx"
               onChange={async (event) => {
@@ -2865,6 +2913,18 @@ function ETL({ onReload }: { onReload?: () => void }) {
               }}
             />
           </label>
+          {selectedFile && (
+            <button className="outline-btn" onClick={cancelImport} disabled={running}>
+              <Icon name="close" /> Batal Impor
+            </button>
+          )}
+          <button
+            className="outline-btn"
+            onClick={() => setRollbackConfirm(true)}
+            disabled={running}
+          >
+            <Icon name="history" /> Kembalikan Data
+          </button>
           <button className="primary-btn" onClick={() => setConfirm(true)} disabled={running}>
             {running ? "Memproses..." : "Jalankan ETL"}
           </button>
@@ -2984,6 +3044,28 @@ function ETL({ onReload }: { onReload?: () => void }) {
               </button>
               <button className="primary-btn" onClick={run}>
                 Ya, jalankan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {rollbackConfirm && (
+        <div className="modal-backdrop" onClick={() => setRollbackConfirm(false)}>
+          <div className="confirm-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-icon">
+              <Icon name="history" />
+            </div>
+            <h3>Kembalikan ke data sebelumnya?</h3>
+            <p>
+              Database Laravel akan memulihkan data sebelum proses ETL terakhir dijalankan (atau
+              kembali ke dataset awal 10.000 record).
+            </p>
+            <div className="modal-actions">
+              <button className="outline-btn" onClick={() => setRollbackConfirm(false)}>
+                Batal
+              </button>
+              <button className="primary-btn" onClick={rollback}>
+                Ya, kembalikan
               </button>
             </div>
           </div>
