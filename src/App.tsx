@@ -5078,8 +5078,8 @@ function AdminModule({ page, onConfigChange }: { page: Page; onConfigChange?: ()
       [
         {
           key: "csv",
-          title: "manufacturing_production.csv · Terhubung",
-          sub: `${fmt(healthInfo.records)} record · 46 kolom skema TPS`,
+          title: `${latestEtl?.source || "manufacturing_production.csv"} · Terhubung`,
+          sub: `${fmt(healthInfo.records)} record aktif · Sinkronisasi terakhir: ${latestEtl?.time || "Baru saja"}`,
         },
         {
           key: "db",
