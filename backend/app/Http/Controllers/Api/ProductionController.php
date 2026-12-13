@@ -40,11 +40,25 @@ class ProductionController extends Controller
             ], 401);
         }
 
-        $role = match ($user->email) {
-            'nadia.putri@plant-ops.id' => 'analyst',
-            'admin@plant-ops.id' => 'admin',
+        $access = $this->userAccessMap()[$user->email] ?? [];
+        if (($access['status'] ?? 'Aktif') === 'Nonaktif') {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Akun Anda sedang dinonaktifkan oleh Administrator.',
+            ], 403);
+        }
+
+        $roleLabel = $access['role'] ?? match ($user->email) {
+            'nadia.putri@plant-ops.id' => 'Data Analyst',
+            'admin@plant-ops.id' => 'Administrator',
+            default => 'Executive',
+        };
+        $role = match ($roleLabel) {
+            'Data Analyst' => 'analyst',
+            'Administrator' => 'admin',
             default => 'executive',
         };
+        $this->appendAudit("Login: {$user->name}", $user->name, "Masuk sebagai {$roleLabel}");
 
         return response()->json([
             'ok' => true,
@@ -54,6 +68,44 @@ class ProductionController extends Controller
                 'role' => $role,
             ],
         ]);
+    }
+
+    private function readJsonFile(string $path, array $default = []): array
+    {
+        if (! file_exists($path)) {
+            return $default;
+        }
+        $data = json_decode((string) file_get_contents($path), true);
+
+        return is_array($data) ? $data : $default;
+    }
+
+    private function writeJsonFile(string $path, array $data): void
+    {
+        $dir = dirname($path);
+        if (! is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+        file_put_contents($path, json_encode($data, JSON_PRETTY_PRINT));
+    }
+
+    private function userAccessMap(): array
+    {
+        return $this->readJsonFile(storage_path('app/user_access.json'), []);
+    }
+
+    private function appendAudit(string $title, string $actor, string $detail = ''): void
+    {
+        $path = storage_path('app/audit_log.json');
+        $logs = $this->readJsonFile($path, []);
+        array_unshift($logs, [
+            'id' => 'aud-' . uniqid(),
+            'title' => $title,
+            'actor' => $actor,
+            'detail' => $detail,
+            'time' => now()->toIso8601String(),
+        ]);
+        $this->writeJsonFile($path, array_slice($logs, 0, 30));
     }
 
     public function health(): JsonResponse
@@ -414,8 +466,10 @@ class ProductionController extends Controller
 
     public function users(): JsonResponse
     {
-        $list = User::orderBy('id')->get()->map(function (User $u) {
-            $role = match ($u->email) {
+        $accessMap = $this->userAccessMap();
+        $list = User::orderBy('id')->get()->map(function (User $u) use ($accessMap) {
+            $saved = $accessMap[$u->email] ?? [];
+            $role = $saved['role'] ?? match ($u->email) {
                 'nadia.putri@plant-ops.id' => 'Data Analyst',
                 'admin@plant-ops.id' => 'Administrator',
                 default => 'Executive',
@@ -426,7 +480,7 @@ class ProductionController extends Controller
                 'name' => $u->name,
                 'email' => $u->email,
                 'role' => $role,
-                'status' => 'Aktif',
+                'status' => $saved['status'] ?? 'Aktif',
             ];
         });
 
@@ -438,6 +492,7 @@ class ProductionController extends Controller
         $name = trim((string) $request->input('name', ''));
         $email = trim((string) $request->input('email', ''));
         $password = (string) $request->input('password', 'demo1234');
+        $role = (string) $request->input('role', 'Executive');
 
         if ($name === '' || $email === '') {
             return response()->json(['message' => 'Nama dan email wajib diisi.'], 422);
@@ -448,15 +503,86 @@ class ProductionController extends Controller
             ['name' => $name, 'password' => Hash::make($password ?: 'demo1234')],
         );
 
+        $accessMap = $this->userAccessMap();
+        $accessMap[$user->email] = ['role' => $role, 'status' => 'Aktif'];
+        $this->writeJsonFile(storage_path('app/user_access.json'), $accessMap);
+        $this->appendAudit("Buat pengguna: {$user->name}", 'System Admin', "Email {$user->email} · Peran {$role}");
+
         return response()->json([
             'ok' => true,
             'user' => [
                 'id' => $user->id,
                 'name' => $user->name,
                 'email' => $user->email,
-                'role' => (string) $request->input('role', 'Executive'),
+                'role' => $role,
                 'status' => 'Aktif',
             ],
         ], 201);
+    }
+
+    public function updateUser(Request $request, int $id): JsonResponse
+    {
+        $user = User::findOrFail($id);
+        $role = (string) $request->input('role', 'Executive');
+        $status = (string) $request->input('status', 'Aktif');
+
+        $accessMap = $this->userAccessMap();
+        $accessMap[$user->email] = ['role' => $role, 'status' => $status];
+        $this->writeJsonFile(storage_path('app/user_access.json'), $accessMap);
+        $this->appendAudit("Ubah akses: {$user->name}", 'System Admin', "Peran {$role} · Status {$status}");
+
+        return response()->json([
+            'ok' => true,
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => $role,
+                'status' => $status,
+            ],
+        ]);
+    }
+
+    public function adminConfig(): JsonResponse
+    {
+        $config = $this->readJsonFile(storage_path('app/admin_config.json'), []);
+
+        return response()->json(['data' => $config]);
+    }
+
+    public function saveAdminConfig(Request $request): JsonResponse
+    {
+        $path = storage_path('app/admin_config.json');
+        $config = $this->readJsonFile($path, []);
+
+        if ($request->has('perms')) {
+            $config['perms'] = $request->input('perms');
+            $this->appendAudit('Perbarui Matriks Peran & Izin', 'System Admin', 'Konfigurasi izin modul diperbarui');
+        }
+        if ($request->has('sysSettings')) {
+            $config['sysSettings'] = $request->input('sysSettings');
+            $this->appendAudit('Perbarui Pengaturan Sistem', 'System Admin', json_encode($config['sysSettings']));
+        }
+
+        $this->writeJsonFile($path, $config);
+
+        return response()->json(['ok' => true, 'data' => $config]);
+    }
+
+    public function adminActivity(): JsonResponse
+    {
+        $audits = $this->readJsonFile(storage_path('app/audit_log.json'), []);
+        $etlLogs = EtlRun::orderByDesc('id')->limit(10)->get()->map(fn (EtlRun $r) => [
+            'id' => 'etl-' . $r->id,
+            'title' => "ETL Run: {$r->source_file}",
+            'actor' => 'ETL Pipeline',
+            'detail' => "{$r->loaded_rows} record dimuat · Status: {$r->status}",
+            'time' => $r->created_at?->toIso8601String() ?? now()->toIso8601String(),
+        ])->all();
+
+        $merged = array_merge($audits, $etlLogs);
+        usort($merged, fn ($a, $b) => strcmp($b['time'] ?? '', $a['time'] ?? ''));
+
+        return response()->json(['data' => array_slice($merged, 0, 20)]);
     }
 }
