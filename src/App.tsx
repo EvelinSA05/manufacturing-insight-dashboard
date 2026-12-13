@@ -2898,9 +2898,11 @@ function ETL({ onReload }: { onReload?: () => void }) {
                   setSelectedFile(file);
                   setFileName(file.name);
                   const text = await file.text();
-                  const lines = text.trim().split(/\r?\n/);
-                  const count = Math.max(lines.length - 1, 0);
-                  const cols = lines[0] ? lines[0].split(",").length : 46;
+                  const nonEmptyLines = text
+                    .split(/\r?\n/)
+                    .filter((l) => l.replace(/,/g, "").trim().length > 0);
+                  const count = Math.max(nonEmptyLines.length - 1, 0);
+                  const cols = nonEmptyLines[0] ? nonEmptyLines[0].split(",").length : 46;
                   setRowCount(count);
                   setColCount(cols);
                   setNoticeText(`File ${file.name} (${fmt(count)} baris) siap dimuat — klik Jalankan ETL untuk memproses ke database.`);
