@@ -5816,25 +5816,6 @@ export default function App() {
     setMobileOpen(false);
     setMachineDetail(null);
   };
-  if (experience === "landing")
-    return <Landing onLogin={() => setExperience("login")} data={allRows} />;
-  if (experience === "login")
-    return <Login onBack={() => setExperience("landing")} onSuccess={login} data={allRows} />;
-
-  const roleLabel = {
-    executive: "Executive / Management",
-    analyst: "Data Analyst / Operator",
-    admin: "System Administrator",
-  }[role];
-  const userName =
-    sessionUser?.name ||
-    { executive: "Aditya Rahman", analyst: "Nadia Putri", admin: "System Admin" }[role];
-  const initials = userName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() || "")
-    .join("");
   const permRoleKey = { executive: "Executive", analyst: "Data Analyst", admin: "Administrator" }[
     role
   ];
@@ -5887,6 +5868,26 @@ export default function App() {
       }
     }
   }, [experience, page, rolePerms, configRev]);
+
+  if (experience === "landing")
+    return <Landing onLogin={() => setExperience("login")} data={allRows} />;
+  if (experience === "login")
+    return <Login onBack={() => setExperience("landing")} onSuccess={login} data={allRows} />;
+
+  const roleLabel = {
+    executive: "Executive / Management",
+    analyst: "Data Analyst / Operator",
+    admin: "System Administrator",
+  }[role];
+  const userName =
+    sessionUser?.name ||
+    { executive: "Aditya Rahman", analyst: "Nadia Putri", admin: "System Admin" }[role];
+  const initials = userName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() || "")
+    .join("");
   const adminOnly = ["users", "roles", "sources", "etlMonitor", "activity", "settings"].includes(
     page,
   );
