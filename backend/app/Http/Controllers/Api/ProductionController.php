@@ -130,6 +130,16 @@ class ProductionController extends Controller
 
     public function runEtl(Request $request): JsonResponse
     {
+        $backupPath = storage_path('app/etl_backup.json');
+        $existing = ProductionRecord::all()->map(fn (ProductionRecord $r) => $r->only([
+            'record_id', 'date', 'plant', 'dept', 'machine', 'machine_type', 'product',
+            'shift', 'planned', 'actual', 'defect', 'good', 'run', 'downtime', 'reason',
+            'material', 'labor', 'energy', 'cost', 'unit_cost', 'oee',
+        ]))->all();
+        if (count($existing) > 0) {
+            file_put_contents($backupPath, json_encode($existing));
+        }
+
         if ($request->hasFile('file')) {
             $file = $request->file('file');
             $path = $file->getRealPath();
@@ -228,6 +238,53 @@ class ProductionController extends Controller
             'message' => 'ETL pipeline selesai dijalankan dari dataset bawaan server.',
             'records' => ProductionRecord::count(),
             'latest_run' => EtlRun::orderByDesc('id')->first(),
+        ]);
+    }
+
+    public function rollbackEtl(): JsonResponse
+    {
+        $backupPath = storage_path('app/etl_backup.json');
+        if (! file_exists($backupPath)) {
+            Artisan::call('db:seed', ['--class' => 'ProductionRecordSeeder', '--force' => true]);
+            $count = ProductionRecord::count();
+
+            return response()->json([
+                'status' => 'success',
+                'message' => "Dikembalikan ke dataset bawaan server ({$count} record).",
+                'records' => $count,
+            ]);
+        }
+
+        $rows = json_decode((string) file_get_contents($backupPath), true);
+        if (! is_array($rows) || count($rows) === 0) {
+            return response()->json(['status' => 'error', 'message' => 'Backup data sebelumnya kosong.'], 422);
+        }
+
+        $now = now()->toDateTimeString();
+        DB::table('production_records')->truncate();
+
+        foreach (array_chunk($rows, 500) as $chunk) {
+            $batch = array_map(fn ($r) => array_merge($r, [
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]), $chunk);
+            ProductionRecord::insert($batch);
+        }
+
+        $count = ProductionRecord::count();
+        EtlRun::create([
+            'source_file' => 'Rollback (Data Sebelumnya)',
+            'total_rows' => $count,
+            'loaded_rows' => $count,
+            'failed_rows' => 0,
+            'status' => 'success',
+            'notes' => 'Restored previous dataset from backup.',
+        ]);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "Berhasil mengembalikan {$count} record ke data sebelumnya.",
+            'records' => $count,
         ]);
     }
 

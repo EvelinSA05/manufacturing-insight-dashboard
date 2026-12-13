@@ -9,5 +9,6 @@ Route::get('/records', [ProductionController::class, 'records']);
 Route::get('/summary', [ProductionController::class, 'summary']);
 Route::get('/etl/runs', [ProductionController::class, 'etlRuns']);
 Route::post('/etl/run', [ProductionController::class, 'runEtl']);
+Route::post('/etl/rollback', [ProductionController::class, 'rollbackEtl']);
 Route::get('/users', [ProductionController::class, 'users']);
 Route::post('/users', [ProductionController::class, 'storeUser']);
