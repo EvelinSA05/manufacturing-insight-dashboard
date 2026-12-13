@@ -526,6 +526,13 @@ class ProductionController extends Controller
         $role = (string) $request->input('role', 'Executive');
         $status = (string) $request->input('status', 'Aktif');
 
+        if ($user->email === 'admin@plant-ops.id' && ($role !== 'Administrator' || $status !== 'Aktif')) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Akses Administrator utama tidak dapat diubah atau dinonaktifkan.',
+            ], 422);
+        }
+
         $accessMap = $this->userAccessMap();
         $accessMap[$user->email] = ['role' => $role, 'status' => $status];
         $this->writeJsonFile(storage_path('app/user_access.json'), $accessMap);
