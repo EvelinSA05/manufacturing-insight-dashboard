@@ -4598,12 +4598,47 @@ function Reports({ data, periodLabel }: { data: Row[]; periodLabel: string }) {
 }
 
 function EtlHistory() {
+  const [runs, setRuns] = useState<
+    {
+      id: string;
+      source: string;
+      time: string;
+      extract: string;
+      transform: string;
+      load: string;
+      status: string;
+    }[]
+  >([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch("/api/etl/runs")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (Array.isArray(json?.data)) {
+          setRuns(
+            json.data.map((x: any) => ({
+              id: `ETL-${String(x.id).padStart(3, "0")}`,
+              source: x.source_file,
+              time: x.created_at ? new Date(x.created_at).toLocaleString("id-ID") : "Baru saja",
+              extract: `${fmt(x.total_rows)} record`,
+              transform: `${fmt(x.loaded_rows)} valid · ${fmt(x.failed_rows || 0)} gagal`,
+              load: `${fmt(x.loaded_rows)} record`,
+              status: x.status === "success" ? "Berhasil" : x.status,
+            })),
+          );
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
   return (
     <Card>
       <div className="card-head">
         <div>
           <h3>Riwayat eksekusi pipeline</h3>
-          <p>Seluruh aktivitas ETL yang tersedia pada dataset sampel</p>
+          <p>Seluruh log eksekusi ETL yang tersimpan di database Laravel ({runs.length} riwayat)</p>
         </div>
         <span className="badge success">Pipeline sehat</span>
       </div>
@@ -4621,25 +4656,35 @@ function EtlHistory() {
             </tr>
           </thead>
           <tbody>
-            {[
-              ["ETL-DEMO-003", "Book1.xlsx", "Hari ini, 09:42"],
-              ["ETL-DEMO-002", "Book1.xlsx", "Kemarin, 16:10"],
-              ["ETL-DEMO-001", "Book1.xlsx", "12 Feb, 08:25"],
-            ].map((r, i) => (
-              <tr key={r[0]}>
-                <td>
-                  <b>{r[0]}</b>
-                </td>
-                <td>{r[1]}</td>
-                <td>{r[2]}</td>
-                <td>19 record</td>
-                <td>{i ? "19 valid" : "19 valid · 0 duplikat"}</td>
-                <td>19 record</td>
-                <td>
-                  <span className="badge success">Berhasil</span>
+            {loading ? (
+              <tr>
+                <td colSpan={7} style={{ textAlign: "center", color: "var(--muted)" }}>
+                  Memuat riwayat eksekusi ETL...
                 </td>
               </tr>
-            ))}
+            ) : runs.length === 0 ? (
+              <tr>
+                <td colSpan={7} style={{ textAlign: "center", color: "var(--muted)" }}>
+                  Belum ada riwayat eksekusi ETL.
+                </td>
+              </tr>
+            ) : (
+              runs.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    <b>{r.id}</b>
+                  </td>
+                  <td>{r.source}</td>
+                  <td>{r.time}</td>
+                  <td>{r.extract}</td>
+                  <td>{r.transform}</td>
+                  <td>{r.load}</td>
+                  <td>
+                    <span className="badge success">{r.status}</span>
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
@@ -5169,14 +5214,56 @@ function AdminModule({ page }: { page: Page }) {
 }
 
 function AdminDashboard({ navigate }: { navigate: (page: Page) => void }) {
+  const [userCount, setUserCount] = useState<number>(4);
+  const [recordCount, setRecordCount] = useState<number>(10000);
+  const [pipelinePct, setPipelinePct] = useState<string>("100%");
+  const [latestRun, setLatestRun] = useState<{ source: string; time: string } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/users")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (Array.isArray(json?.data)) {
+          setUserCount(json.data.length);
+        }
+      })
+      .catch(() => {});
+
+    fetch("/api/health")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (typeof json?.records === "number") {
+          setRecordCount(json.records);
+        }
+      })
+      .catch(() => {});
+
+    fetch("/api/etl/runs")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (Array.isArray(json?.data) && json.data.length > 0) {
+          const okCount = json.data.filter((x: any) => x.status === "success").length;
+          setPipelinePct(`${Math.round((okCount / json.data.length) * 100)}%`);
+          const first = json.data[0];
+          setLatestRun({
+            source: first.source_file || "Dataset Produksi",
+            time: first.created_at
+              ? new Date(first.created_at).toLocaleString("id-ID")
+              : "Baru saja",
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   return (
     <>
       <div className="admin-kpis">
         {[
-          ["users", "3", "Pengguna aktif", "Semua akun terverifikasi"],
-          ["shield", "3", "Peran sistem", "Izin diterapkan"],
-          ["database", "1", "Sumber data", "Dataset sampel online"],
-          ["history", "100%", "Pipeline sehat", "Eksekusi terakhir berhasil"],
+          ["users", String(userCount), "Pengguna aktif", "Terhubung ke database Laravel"],
+          ["shield", "3", "Peran sistem", "Executive · Analyst · Admin"],
+          ["database", "1", "Sumber data", `${fmt(recordCount)} record aktif`],
+          ["history", pipelinePct, "Pipeline sehat", "Eksekusi terakhir berhasil"],
         ].map(([icon, value, label, note]) => (
           <Card className="admin-kpi" key={label}>
             <div className="admin-kpi-icon">
@@ -5221,14 +5308,14 @@ function AdminDashboard({ navigate }: { navigate: (page: Page) => void }) {
           <h3>Audit sistem</h3>
           <div className="activity-mini">
             <p>
-              <b>Dataset tervalidasi</b>
-              <span>Hari ini, 09:42</span>
+              <b>{latestRun ? `ETL: ${latestRun.source}` : "Dataset tervalidasi"}</b>
+              <span>{latestRun ? latestRun.time : "Menunggu sinkronisasi"}</span>
             </p>
           </div>
           <div className="activity-mini">
             <p>
-              <b>Login administrator</b>
-              <span>Hari ini, 09:30</span>
+              <b>Database Laravel aktif</b>
+              <span>{fmt(recordCount)} record · {userCount} pengguna</span>
             </p>
           </div>
           <button className="outline-btn full" onClick={() => navigate("activity")}>
@@ -5680,11 +5767,29 @@ export default function App() {
               </button>
               <button
                 className="primary-btn"
-                onClick={() =>
-                  role === "executive"
-                    ? navigate("reports")
-                    : setNotice("Ringkasan halaman telah disimpan.")
-                }
+                onClick={() => {
+                  if (role === "executive") {
+                    navigate("reports");
+                    return;
+                  }
+                  const summaryLines = [
+                    "RINGKASAN MANUFACTURING INSIGHT",
+                    `Halaman   : ${pageInfo[page][0]}`,
+                    `Pengguna  : ${userName} (${role})`,
+                    `Waktu     : ${new Date().toLocaleString("id-ID")}`,
+                    `Periode   : ${dateRangeLabel}`,
+                    `Filter    : Plant=${plant}, Dept=${department}, Product=${product}, Shift=${shift}`,
+                    `Record    : ${fmt(data.length)} baris`,
+                  ].join("\n");
+                  const blob = new Blob([summaryLines], { type: "text/plain;charset=utf-8;" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = `ringkasan-${page}-${new Date().toISOString().slice(0, 10)}.txt`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  setNotice(`Ringkasan ${pageInfo[page][0]} berhasil disimpan & diunduh.`);
+                }}
               >
                 <Icon name="chart" /> {role === "executive" ? "Buat Laporan" : "Simpan Ringkasan"}
               </button>
