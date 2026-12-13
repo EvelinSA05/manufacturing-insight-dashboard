@@ -2740,6 +2740,7 @@ function ETL({ onReload }: { onReload?: () => void }) {
     [fileName, setFileName] = useState("manufacturing_production.csv"),
     [selectedFile, setSelectedFile] = useState<File | null>(null),
     [rowCount, setRowCount] = useState(10000),
+    [colCount, setColCount] = useState(46),
     fileInputRef = useRef<HTMLInputElement | null>(null),
     [runs, setRuns] = useState<
       { id: string; source: string; time: string; before: string; after: string; status: string }[]
@@ -2760,6 +2761,9 @@ function ETL({ onReload }: { onReload?: () => void }) {
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (Array.isArray(json?.data) && json.data.length > 0) {
+          const latest = json.data[0];
+          if (latest?.loaded_rows) setRowCount(Number(latest.loaded_rows));
+          if (latest?.source_file) setFileName(latest.source_file);
           setRuns(
             json.data.map((x: any) => ({
               id: `ETL-${String(x.id).padStart(3, "0")}`,
@@ -2821,6 +2825,7 @@ function ETL({ onReload }: { onReload?: () => void }) {
     setSelectedFile(null);
     setFileName("manufacturing_production.csv");
     setRowCount(10000);
+    setColCount(46);
     if (fileInputRef.current) fileInputRef.current.value = "";
     setNoticeText("Impor file dibatalkan. Dataset tetap menggunakan data sebelumnya.");
     setDone(true);
@@ -2877,8 +2882,8 @@ function ETL({ onReload }: { onReload?: () => void }) {
       <Card className="etl-header">
         <div>
           <span className="eyebrow">PIPELINE STATUS</span>
-          <h3>{running ? "Proses ETL sedang berjalan" : "Dataset Power BI siap diproses"}</h3>
-          <p>{fileName === "Book1.xlsx" ? "manufacturing_production.csv" : fileName} · 10.000 baris · 46 kolom</p>
+          <h3>{running ? "Proses ETL sedang berjalan" : selectedFile ? `Siap diproses: ${fileName}` : "Dataset Power BI siap diproses"}</h3>
+          <p>{fileName === "Book1.xlsx" ? "manufacturing_production.csv" : fileName} · {fmt(rowCount)} baris · {colCount} kolom</p>
         </div>
         <div className="etl-actions">
           <label className="outline-btn upload-control">
@@ -2893,9 +2898,11 @@ function ETL({ onReload }: { onReload?: () => void }) {
                   setSelectedFile(file);
                   setFileName(file.name);
                   const text = await file.text();
-                  const lines = text.trim().split(/\r?\n/).length;
-                  const count = Math.max(lines - 1, 0);
+                  const lines = text.trim().split(/\r?\n/);
+                  const count = Math.max(lines.length - 1, 0);
+                  const cols = lines[0] ? lines[0].split(",").length : 46;
                   setRowCount(count);
+                  setColCount(cols);
                   setNoticeText(`File ${file.name} (${fmt(count)} baris) siap dimuat — klik Jalankan ETL untuk memproses ke database.`);
                   setRuns((prev) => [
                     {
@@ -2941,7 +2948,7 @@ function ETL({ onReload }: { onReload?: () => void }) {
             "EXTRACT",
             "upload",
             "Sumber TPS diterima",
-            ["manufacturing_production.csv", "10.000 record · 46 kolom", "Status: Berhasil"],
+            [fileName, `${fmt(rowCount)} record · ${colCount} kolom`, selectedFile ? "Status: Staging" : "Status: Berhasil"],
           ],
           [
             "TRANSFORM",
@@ -2953,7 +2960,7 @@ function ETL({ onReload }: { onReload?: () => void }) {
             "LOAD",
             "database",
             "Dimuat ke Database Laravel",
-            ["10.000 record valid", "0 record gagal", "Mode: Laravel API + DB"],
+            [`${fmt(rowCount)} record valid`, "0 record gagal", "Mode: Laravel API + DB"],
           ],
         ].map((s, i) => (
           <Card key={String(s[0])} className="etl-card">
