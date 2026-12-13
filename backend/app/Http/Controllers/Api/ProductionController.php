@@ -241,11 +241,38 @@ class ProductionController extends Controller
 
         if ($request->hasFile('file')) {
             $file = $request->file('file');
+            $origName = strtolower($file->getClientOriginalName());
             $path = $file->getRealPath();
+            $tempCsv = null;
+
+            if (str_ends_with($origName, '.pbix') || str_ends_with($origName, '.zip')) {
+                $tempCsv = storage_path('app/pbix_import_' . uniqid() . '.csv');
+                $script = base_path('scripts/pbix_to_csv.py');
+                $cmd = 'python ' . escapeshellarg($script) . ' ' . escapeshellarg($path) . ' ' . escapeshellarg($tempCsv) . ' 2>&1';
+                exec($cmd, $out, $code);
+                if ($code !== 0 || ! file_exists($tempCsv)) {
+                    @unlink($tempCsv);
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Gagal mengekstrak file Power BI (.pbix/.zip): ' . implode(' ', $out),
+                    ], 422);
+                }
+                $path = $tempCsv;
+            }
+
             $handle = fopen($path, 'r');
             $headers = $handle ? fgetcsv($handle) : false;
 
             if (! is_array($headers)) {
+                if ($handle) {
+                    fclose($handle);
+            if ($tempCsv) {
+                @unlink($tempCsv);
+            }
+                }
+                if ($tempCsv) {
+                    @unlink($tempCsv);
+                }
                 return response()->json(['status' => 'error', 'message' => 'File CSV tidak valid atau kosong.'], 422);
             }
 
@@ -264,6 +291,9 @@ class ProductionController extends Controller
             $actualIdx = $col(['Actual_Production_Qty', 'actual']);
             if ($idIdx === null || $plannedIdx === null || $actualIdx === null) {
                 fclose($handle);
+            if ($tempCsv) {
+                @unlink($tempCsv);
+            }
                 return response()->json([
                     'status' => 'error',
                     'message' => 'Format kolom CSV tidak dikenali. Pastikan kolom Record_ID/id, Planned, dan Actual tersedia.',
@@ -341,6 +371,9 @@ class ProductionController extends Controller
                 ProductionRecord::insert($batch);
             }
             fclose($handle);
+            if ($tempCsv) {
+                @unlink($tempCsv);
+            }
 
             $run = EtlRun::create([
                 'source_file' => $file->getClientOriginalName(),
