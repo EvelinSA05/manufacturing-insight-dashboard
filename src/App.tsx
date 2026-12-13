@@ -2737,6 +2737,7 @@ function ETL({ onReload }: { onReload?: () => void }) {
     [noticeText, setNoticeText] = useState("10.000 record berhasil disinkronkan ke database Laravel."),
     [confirm, setConfirm] = useState(false),
     [fileName, setFileName] = useState("manufacturing_production.csv"),
+    [selectedFile, setSelectedFile] = useState<File | null>(null),
     [rowCount, setRowCount] = useState(10000),
     [runs, setRuns] = useState<
       { id: string; source: string; time: string; before: string; after: string; status: string }[]
@@ -2777,12 +2778,19 @@ function ETL({ onReload }: { onReload?: () => void }) {
     setRunning(true);
     setDone(false);
     try {
-      const res = await fetch("/api/etl/run", { method: "POST" });
+      let res: Response;
+      if (selectedFile) {
+        const fd = new FormData();
+        fd.append("file", selectedFile);
+        res = await fetch("/api/etl/run", { method: "POST", body: fd });
+      } else {
+        res = await fetch("/api/etl/run", { method: "POST" });
+      }
+      const json = await res.json().catch(() => null);
       if (res.ok) {
-        const json = await res.json();
-        const cnt = Number(json?.records) || 10000;
+        const cnt = Number(json?.records) || rowCount;
         setRowCount(cnt);
-        setNoticeText(`${fmt(cnt)} record berhasil diproses oleh Laravel ETL Pipeline.`);
+        setNoticeText(json?.message || `${fmt(cnt)} record berhasil diproses oleh Laravel ETL Pipeline.`);
         setRuns((prev) => [
           {
             id: `ETL-${String(prev.length + 1).padStart(3, "0")}`,
@@ -2796,7 +2804,7 @@ function ETL({ onReload }: { onReload?: () => void }) {
         ]);
         onReload?.();
       } else {
-        setNoticeText(`${fmt(rowCount)} record tervalidasi secara lokal.`);
+        setNoticeText(json?.message || `Gagal memproses ${fileName}.`);
       }
     } catch {
       setNoticeText(`${fmt(rowCount)} record tervalidasi (mode lokal).`);
@@ -2834,12 +2842,13 @@ function ETL({ onReload }: { onReload?: () => void }) {
               onChange={async (event) => {
                 const file = event.target.files?.[0];
                 if (file) {
+                  setSelectedFile(file);
                   setFileName(file.name);
                   const text = await file.text();
                   const lines = text.trim().split(/\r?\n/).length;
                   const count = Math.max(lines - 1, 0);
                   setRowCount(count);
-                  setNoticeText(`File ${file.name} (${fmt(count)} baris) berhasil dibaca ke staging.`);
+                  setNoticeText(`File ${file.name} (${fmt(count)} baris) siap dimuat — klik Jalankan ETL untuk memproses ke database.`);
                   setRuns((prev) => [
                     {
                       id: `ETL-${String(prev.length + 1).padStart(3, "0")}`,
@@ -2966,8 +2975,8 @@ function ETL({ onReload }: { onReload?: () => void }) {
             </div>
             <h3>Jalankan ulang proses ETL?</h3>
             <p>
-              Simulasi akan memvalidasi ulang 19 record sampel. Data transaksi sumber tidak akan
-              diubah.
+              Pipeline akan memproses {fmt(rowCount)} record dari <b>{fileName}</b> dan memuatnya
+              ke tabel <code>production_records</code> di database Laravel.
             </p>
             <div>
               <button className="outline-btn" onClick={() => setConfirm(false)}>
