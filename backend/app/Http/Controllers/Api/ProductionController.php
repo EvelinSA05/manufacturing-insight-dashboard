@@ -121,21 +121,68 @@ class ProductionController extends Controller
         ]);
     }
 
+    private function snapshotPath(int $runId): string
+    {
+        return storage_path("app/etl_snapshots/run_{$runId}.json");
+    }
+
+    private function exportCurrentRecords(): array
+    {
+        return ProductionRecord::all()->map(fn (ProductionRecord $r) => $r->only([
+            'record_id', 'date', 'plant', 'dept', 'machine', 'machine_type', 'product',
+            'shift', 'planned', 'actual', 'defect', 'good', 'run', 'downtime', 'reason',
+            'material', 'labor', 'energy', 'cost', 'unit_cost', 'oee',
+        ]))->all();
+    }
+
+    private function saveSnapshot(int $runId): void
+    {
+        $dir = storage_path('app/etl_snapshots');
+        if (! is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+        $rows = $this->exportCurrentRecords();
+        if (count($rows) > 0) {
+            file_put_contents($this->snapshotPath($runId), json_encode($rows));
+        }
+    }
+
+    private function restoreRows(array $rows): int
+    {
+        $now = now()->toDateTimeString();
+        DB::table('production_records')->truncate();
+
+        foreach (array_chunk($rows, 500) as $chunk) {
+            $batch = array_map(fn ($r) => array_merge($r, [
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]), $chunk);
+            ProductionRecord::insert($batch);
+        }
+
+        return ProductionRecord::count();
+    }
+
     public function etlRuns(): JsonResponse
     {
+        $runs = EtlRun::orderByDesc('id')->limit(20)->get()->map(function (EtlRun $r) {
+            $hasSnapshot = file_exists($this->snapshotPath($r->id));
+            $isBaseSeed = str_contains($r->source_file, 'manufacturing_production.csv');
+
+            return array_merge($r->toArray(), [
+                'can_restore' => $hasSnapshot || $isBaseSeed,
+            ]);
+        });
+
         return response()->json([
-            'data' => EtlRun::orderByDesc('id')->limit(20)->get(),
+            'data' => $runs,
         ]);
     }
 
     public function runEtl(Request $request): JsonResponse
     {
         $backupPath = storage_path('app/etl_backup.json');
-        $existing = ProductionRecord::all()->map(fn (ProductionRecord $r) => $r->only([
-            'record_id', 'date', 'plant', 'dept', 'machine', 'machine_type', 'product',
-            'shift', 'planned', 'actual', 'defect', 'good', 'run', 'downtime', 'reason',
-            'material', 'labor', 'energy', 'cost', 'unit_cost', 'oee',
-        ]))->all();
+        $existing = $this->exportCurrentRecords();
         if (count($existing) > 0) {
             file_put_contents($backupPath, json_encode($existing));
         }
@@ -251,6 +298,7 @@ class ProductionController extends Controller
                 'status' => 'success',
                 'notes' => 'Uploaded via ETL Management and loaded into database.',
             ]);
+            $this->saveSnapshot($run->id);
 
             return response()->json([
                 'status' => 'success',
@@ -261,12 +309,16 @@ class ProductionController extends Controller
         }
 
         Artisan::call('db:seed', ['--class' => 'ProductionRecordSeeder', '--force' => true]);
+        $latest = EtlRun::orderByDesc('id')->first();
+        if ($latest) {
+            $this->saveSnapshot($latest->id);
+        }
 
         return response()->json([
             'status' => 'success',
             'message' => 'ETL pipeline selesai dijalankan dari dataset bawaan server.',
             'records' => ProductionRecord::count(),
-            'latest_run' => EtlRun::orderByDesc('id')->first(),
+            'latest_run' => $latest,
         ]);
     }
 
@@ -289,19 +341,13 @@ class ProductionController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Backup data sebelumnya kosong.'], 422);
         }
 
-        $now = now()->toDateTimeString();
-        DB::table('production_records')->truncate();
-
-        foreach (array_chunk($rows, 500) as $chunk) {
-            $batch = array_map(fn ($r) => array_merge($r, [
-                'created_at' => $now,
-                'updated_at' => $now,
-            ]), $chunk);
-            ProductionRecord::insert($batch);
+        $beforeRows = $this->exportCurrentRecords();
+        $count = $this->restoreRows($rows);
+        if (count($beforeRows) > 0) {
+            file_put_contents($backupPath, json_encode($beforeRows));
         }
 
-        $count = ProductionRecord::count();
-        EtlRun::create([
+        $run = EtlRun::create([
             'source_file' => 'Rollback (Data Sebelumnya)',
             'total_rows' => $count,
             'loaded_rows' => $count,
@@ -309,11 +355,60 @@ class ProductionController extends Controller
             'status' => 'success',
             'notes' => 'Restored previous dataset from backup.',
         ]);
+        $this->saveSnapshot($run->id);
 
         return response()->json([
             'status' => 'success',
             'message' => "Berhasil mengembalikan {$count} record ke data sebelumnya.",
             'records' => $count,
+        ]);
+    }
+
+    public function restoreEtlRun(int $id): JsonResponse
+    {
+        $target = EtlRun::findOrFail($id);
+        $snapshot = $this->snapshotPath($target->id);
+        $isBaseSeed = str_contains($target->source_file, 'manufacturing_production.csv');
+
+        if (! file_exists($snapshot) && ! $isBaseSeed) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Snapshot data untuk riwayat ini tidak tersedia.',
+            ], 422);
+        }
+
+        $beforeRows = $this->exportCurrentRecords();
+        if (count($beforeRows) > 0) {
+            file_put_contents(storage_path('app/etl_backup.json'), json_encode($beforeRows));
+        }
+
+        if (file_exists($snapshot)) {
+            $rows = json_decode((string) file_get_contents($snapshot), true);
+            if (! is_array($rows) || count($rows) === 0) {
+                return response()->json(['status' => 'error', 'message' => 'File snapshot rusak atau kosong.'], 422);
+            }
+            $count = $this->restoreRows($rows);
+        } else {
+            Artisan::call('db:seed', ['--class' => 'ProductionRecordSeeder', '--force' => true]);
+            $count = ProductionRecord::count();
+        }
+
+        $runLabel = 'ETL-' . str_pad((string) $target->id, 3, '0', STR_PAD_LEFT);
+        $run = EtlRun::create([
+            'source_file' => "Restore {$runLabel} ({$target->source_file})",
+            'total_rows' => $count,
+            'loaded_rows' => $count,
+            'failed_rows' => 0,
+            'status' => 'success',
+            'notes' => "Restored dataset from {$runLabel}.",
+        ]);
+        $this->saveSnapshot($run->id);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "Berhasil memulihkan {$count} record dari {$runLabel}.",
+            'records' => $count,
+            'latest_run' => $run,
         ]);
     }
 
