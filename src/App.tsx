@@ -1130,6 +1130,18 @@ const getSysSettings = (): Record<string, string> => {
 };
 const getLocaleCode = () => (getSysSettings().Locale?.includes("en-US") ? "en-US" : "id-ID");
 const getCurrencyCode = () => (getSysSettings()["Mata uang sumber"] === "IDR" ? "IDR" : "USD");
+const getSysTimeZone = () => {
+  const tz = getSysSettings()["Zona waktu"] || "";
+  if (tz.includes("Makassar") || tz.includes("WITA")) return "Asia/Makassar";
+  if (tz.includes("UTC")) return "UTC";
+  return "Asia/Jakarta";
+};
+const fmtDateTime = (iso?: string | null) => {
+  if (!iso) return "Baru saja";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Baru saja";
+  return d.toLocaleString(getLocaleCode(), { timeZone: getSysTimeZone() });
+};
 const fmt = (n: number) =>
   new Intl.NumberFormat(getLocaleCode(), { maximumFractionDigits: 0 }).format(n);
 const usd = (n: number) => {
@@ -4645,6 +4657,8 @@ function EtlHistory() {
     }[]
   >([]);
   const [loading, setLoading] = useState(true);
+  const [histPage, setHistPage] = useState(1);
+  const perPage = 7;
 
   useEffect(() => {
     fetch("/api/etl/runs")
@@ -4655,7 +4669,7 @@ function EtlHistory() {
             json.data.map((x: any) => ({
               id: `ETL-${String(x.id).padStart(3, "0")}`,
               source: x.source_file,
-              time: x.created_at ? new Date(x.created_at).toLocaleString("id-ID") : "Baru saja",
+              time: fmtDateTime(x.created_at),
               extract: `${fmt(x.total_rows)} record`,
               transform: `${fmt(x.loaded_rows)} valid · ${fmt(x.failed_rows || 0)} gagal`,
               load: `${fmt(x.loaded_rows)} record`,
@@ -4667,6 +4681,9 @@ function EtlHistory() {
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
+
+  const totalHistPages = Math.max(1, Math.ceil(runs.length / perPage));
+  const pagedRuns = runs.slice((histPage - 1) * perPage, histPage * perPage);
 
   return (
     <Card>
@@ -4704,7 +4721,7 @@ function EtlHistory() {
                 </td>
               </tr>
             ) : (
-              runs.map((r) => (
+              pagedRuns.map((r) => (
                 <tr key={r.id}>
                   <td>
                     <b>{r.id}</b>
@@ -4723,6 +4740,31 @@ function EtlHistory() {
           </tbody>
         </table>
       </div>
+      {runs.length > perPage && (
+        <div className="pagination">
+          <span>
+            Menampilkan {(histPage - 1) * perPage + 1}–{Math.min(histPage * perPage, runs.length)} dari{" "}
+            {runs.length} riwayat
+          </span>
+          <div>
+            <button disabled={histPage === 1} onClick={() => setHistPage((p) => p - 1)}>
+              Sebelumnya
+            </button>
+            {Array.from({ length: totalHistPages }, (_, i) => i + 1).map((x) => (
+              <button
+                key={x}
+                className={histPage === x ? "active" : ""}
+                onClick={() => setHistPage(x)}
+              >
+                {x}
+              </button>
+            ))}
+            <button disabled={histPage >= totalHistPages} onClick={() => setHistPage((p) => p + 1)}>
+              Berikutnya
+            </button>
+          </div>
+        </div>
+      )}
     </Card>
   );
 }
@@ -4965,6 +5007,8 @@ function AdminModule({ page, onConfigChange }: { page: Page; onConfigChange?: ()
   const [notice, setNotice] = useState("");
   useAutoDismiss(notice, () => setNotice(""));
   const [activeItem, setActiveItem] = useState<string | null>(null);
+  const [actPage, setActPage] = useState(1);
+  const actPerPage = 6;
   const [healthInfo, setHealthInfo] = useState<{ records: number; etl_runs: number; ok: boolean }>({
     records: 10000,
     etl_runs: 1,
@@ -5055,6 +5099,7 @@ function AdminModule({ page, onConfigChange }: { page: Page; onConfigChange?: ()
   };
 
   useEffect(() => {
+    setActPage(1);
     refreshAdminData();
   }, [page]);
 
@@ -5129,7 +5174,7 @@ function AdminModule({ page, onConfigChange }: { page: Page; onConfigChange?: ()
         ? activityLogs.map((a) => ({
             key: a.id,
             title: a.title,
-            sub: `${a.time ? new Date(a.time).toLocaleString("id-ID") : "Baru saja"} · Aktor: ${a.actor}`,
+            sub: `${fmtDateTime(a.time)} · Aktor: ${a.actor}`,
           }))
         : [
             {
@@ -5207,7 +5252,10 @@ function AdminModule({ page, onConfigChange }: { page: Page; onConfigChange?: ()
             </div>
             <span className="badge success">Aktif</span>
           </div>
-          {selected[2].map((item) => (
+          {(page === "activity"
+            ? selected[2].slice((actPage - 1) * actPerPage, actPage * actPerPage)
+            : selected[2]
+          ).map((item) => (
             <div className="setting-row" key={item.key}>
               <div className="setting-icon">
                 <Icon
@@ -5223,6 +5271,37 @@ function AdminModule({ page, onConfigChange }: { page: Page; onConfigChange?: ()
               </button>
             </div>
           ))}
+          {page === "activity" && selected[2].length > actPerPage && (
+            <div className="pagination">
+              <span>
+                Menampilkan {(actPage - 1) * actPerPage + 1}–
+                {Math.min(actPage * actPerPage, selected[2].length)} dari {selected[2].length} log
+              </span>
+              <div>
+                <button disabled={actPage === 1} onClick={() => setActPage((p) => p - 1)}>
+                  Sebelumnya
+                </button>
+                {Array.from(
+                  { length: Math.max(1, Math.ceil(selected[2].length / actPerPage)) },
+                  (_, i) => i + 1,
+                ).map((x) => (
+                  <button
+                    key={x}
+                    className={actPage === x ? "active" : ""}
+                    onClick={() => setActPage(x)}
+                  >
+                    {x}
+                  </button>
+                ))}
+                <button
+                  disabled={actPage * actPerPage >= selected[2].length}
+                  onClick={() => setActPage((p) => p + 1)}
+                >
+                  Berikutnya
+                </button>
+              </div>
+            </div>
+          )}
         </Card>
         <Card className="admin-aside">
           <span className="eyebrow">SECURITY SCOPE</span>
