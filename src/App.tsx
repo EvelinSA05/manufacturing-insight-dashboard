@@ -5915,6 +5915,12 @@ export default function App() {
         return activePerms["Performance Analytics"] ?? true;
       if (["whatif", "sensitivity"].includes(p)) return activePerms["What-If Simulation"] ?? true;
       if (p === "reports") return activePerms["Laporan Eksekutif"] ?? true;
+      if (
+        ["etl", "data", "etlHistory", "users", "roles", "sources", "etlMonitor", "activity", "settings"].includes(
+          p,
+        )
+      )
+        return Boolean(activePerms["ETL & Admin"]);
       return false;
     }
     if (role === "analyst") {
@@ -5937,16 +5943,21 @@ export default function App() {
     }
     return true;
   };
-  const visibleNavGroups = useMemo(
-    () =>
-      roleNav[role]
-        .map((g) => ({
-          ...g,
-          items: g.items.filter((item) => isPageAllowed(item[0] as Page)),
-        }))
-        .filter((g) => g.items.length > 0),
-    [role, rolePerms, configRev],
-  );
+  const visibleNavGroups = useMemo(() => {
+    const extraGroups =
+      role === "executive" && Boolean(activePerms["ETL & Admin"])
+        ? [
+            ...roleNav.analyst.filter((g) => g.label === "DATA OPERATIONS"),
+            ...roleNav.admin.filter((g) => g.label === "ADMINISTRATION"),
+          ]
+        : [];
+    return [...roleNav[role], ...extraGroups]
+      .map((g) => ({
+        ...g,
+        items: g.items.filter((item) => isPageAllowed(item[0] as Page)),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [role, rolePerms, configRev]);
   useEffect(() => {
     if (experience === "app" && !isPageAllowed(page)) {
       const firstAllowed = visibleNavGroups[0]?.items[0]?.[0] as Page | undefined;
