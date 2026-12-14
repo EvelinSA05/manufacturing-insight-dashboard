@@ -6249,15 +6249,16 @@ export default function App() {
       )}
       {logoutConfirm && (
         <div className="modal-backdrop" onClick={() => setLogoutConfirm(false)}>
-          <div className="confirm-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="confirm-modal logout-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-icon">
-              <Icon name="logout" />
+              <Icon name="logout" size={22} />
             </div>
             <h3>Keluar dari Manufacturing Insight?</h3>
-            <p>
-              Anda sedang masuk sebagai <b>{userName}</b> ({roleLabel}). Anda perlu login kembali
-              untuk mengakses dashboard.
-            </p>
+            <p>Sesi Anda akan diakhiri. Anda perlu login kembali untuk mengakses dashboard.</p>
+            <div className="logout-user-pill">
+              <b>{userName}</b>
+              <span>· {roleLabel}</span>
+            </div>
             <div className="modal-actions">
               <button className="outline-btn" onClick={() => setLogoutConfirm(false)}>
                 Batal
