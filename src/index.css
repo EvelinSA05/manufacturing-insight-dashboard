@@ -1393,7 +1393,7 @@ main > footer {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 28px;
+  gap: 20px;
   flex-wrap: wrap;
 }
 .donut-svg-wrap {
@@ -1447,14 +1447,16 @@ main > footer {
 }
 
 .legend-stack {
-  min-width: 165px;
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
 }
 .legend-stack > div {
   display: grid;
-  grid-template-columns: 12px 1fr;
+  grid-template-columns: 12px minmax(0, 1fr);
   gap: 2px 8px;
-  margin: 0 -8px;
-  padding: 10px 8px;
+  margin: 0;
+  padding: 10px 10px;
   border-radius: 8px;
   border-bottom: 1px solid var(--border);
   font-size: 12.5px;
@@ -1473,8 +1475,10 @@ main > footer {
 .legend-stack b {
   grid-column: 2;
   font-family: "JetBrains Mono", monospace;
-  font-size: 13.5px;
+  font-size: clamp(11px, 1.05vw, 13px);
   color: var(--text-primary);
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 
 /* ==========================================================================
@@ -2241,9 +2245,44 @@ td small {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: 14px;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 16px;
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
   font-size: 12.5px;
   color: var(--text-secondary);
+}
+.pagination > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pagination button {
+  height: 32px;
+  min-width: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.pagination button:hover:not(:disabled):not(.active) {
+  background: var(--bg-canvas);
+  border-color: var(--text-muted);
+}
+.pagination button.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.pagination button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .report-grid {
@@ -2554,6 +2593,52 @@ td small {
   display: grid;
   place-items: center;
   margin-bottom: 12px;
+}
+.logout-modal {
+  width: min(420px, 100%);
+  text-align: center;
+  padding: 28px 26px 24px;
+}
+.logout-modal .modal-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  margin: 0 auto 14px;
+}
+.logout-modal h3 {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0 0 8px;
+}
+.logout-modal p {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  margin: 0;
+}
+.logout-user-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+.logout-user-pill span {
+  color: var(--text-muted);
+}
+.logout-modal .modal-actions {
+  justify-content: center;
+  margin-top: 22px;
+}
+.logout-modal .modal-actions button {
+  flex: 1;
+  justify-content: center;
 }
 
 /* Command Palette */
