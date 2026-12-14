@@ -2274,13 +2274,7 @@ function AnalysisPage({
         </div>
         <div className="drill-actions">
           <span className="badge info">Level: {selectedTxId ? "Transaksi (Detail)" : level}</span>
-          <button
-            className="outline-btn"
-            disabled={levelIndex === 0 && !selectedTxId}
-            onClick={back}
-          >
-            Kembali satu level
-          </button>
+
           <button
             className="outline-btn"
             disabled={levelIndex === 0 && !selectedTxId}
@@ -2327,6 +2321,44 @@ function AnalysisPage({
             secondary={type === "production" ? "planned" : undefined}
             onSelect={drill}
           />
+          {type === "production" && (
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "center",
+                alignItems: "center",
+                gap: 20,
+                marginTop: 10,
+                fontSize: 12,
+                color: "var(--text-secondary)",
+              }}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <i
+                  style={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: 3,
+                    background: "#475569",
+                    display: "inline-block",
+                  }}
+                />
+                Planned (Target)
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <i
+                  style={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: 3,
+                    background: "#C85A32",
+                    display: "inline-block",
+                  }}
+                />
+                Actual (Realisasi)
+              </span>
+            </div>
+          )}
         </Card>
         <Card>
           <div className="card-head">
